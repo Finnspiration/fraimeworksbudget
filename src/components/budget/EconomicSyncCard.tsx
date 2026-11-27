@@ -71,6 +71,20 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
     },
   });
 
+  const { data: draftStats = { count: 0, latestDate: null as string | null } } = useQuery({
+    queryKey: ['economic_draft_stats'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('transactions')
+        .select('dato')
+        .eq('source', 'economic_draft')
+        .order('dato', { ascending: false });
+      if (error) throw error;
+      const rows = data || [];
+      return { count: rows.length, latestDate: rows[0]?.dato ?? null };
+    },
+  });
+
   const latestSync = runs.find(r => (r.mode === 'sync' || r.mode === 'nightly') && r.status === 'ok');
   const activeApplied = runs.find(r => r.applied_at && !r.undone_at);
   const pendingDryRun = runs.find(r => r.mode === 'dry_run' && r.status === 'ok' && !r.applied_at);
@@ -100,6 +114,7 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['economic_sync_runs'] }),
         qc.invalidateQueries({ queryKey: ['economic_backup_count'] }),
+        qc.invalidateQueries({ queryKey: ['economic_draft_stats'] }),
         qc.invalidateQueries({ queryKey: ['db_transactions'] }),
         qc.invalidateQueries({ queryKey: ['revenue_transactions'] }),
         qc.invalidateQueries({ queryKey: ['customers'] }),
@@ -129,7 +144,12 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
 
   const handleSyncNow = async () => {
     const res = await invoke({ mode: 'sync' }, 'sync');
-    if (res) toast({ title: 'FraimeWorks · e-conomic', description: `Synkroniseret: ${res.added} nye, ${res.updated} opdateret, ${res.deleted} fjernet.` });
+    if (res) {
+      const draftPart = typeof res.draftCount === 'number'
+        ? ` · Ikke bogført: ${res.draftCount}${res.draftLatestDate ? ` (til ${res.draftLatestDate})` : ''}`
+        : '';
+      toast({ title: 'FraimeWorks · e-conomic', description: `Synkroniseret: ${res.added} nye, ${res.updated} opdateret, ${res.deleted} fjernet.${draftPart}` });
+    }
   };
 
   const handleUndo = async () => {
@@ -171,6 +191,9 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
               : activeApplied?.applied_at
                 ? `Aktiveret: ${new Date(activeApplied.applied_at).toLocaleString('da-DK')} · synkroniserer kl. 02:30`
                 : 'Ikke aktiveret endnu – kør prøvekørsel først'}
+            {draftStats.count > 0 && (
+              <> · Ikke bogført i kassekladden: {draftStats.count} posteringer{draftStats.latestDate ? `, til ${draftStats.latestDate}` : ''}</>
+            )}
           </span>
         </CardTitle>
       </CardHeader>

@@ -2,7 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import { authenticateCronRequest } from '../_shared/cron-auth.ts';
-import { mapEconomicEntries, isCopenhagenTwoAM, type EconomicEntry } from './mapper.ts';
+import { mapEconomicEntries, mapEconomicJournalEntries, isCopenhagenTwoAM, type EconomicEntry, type EconomicJournalEntry } from './mapper.ts';
 
 const API = 'https://restapi.e-conomic.com';
 const BodySchema = z.object({
@@ -156,6 +156,57 @@ async function syncCustomersFromEconomic(
   }
 }
 
+async function syncDraftJournalsFromEconomic(
+  admin: ReturnType<typeof createClient>,
+  ecoHeaders: Record<string, string>,
+): Promise<{ draftCount: number; draftLatestDate: string | null }> {
+  try {
+    const journals = await ecoPaginate<{ journalNumber: number }>('/journals', ecoHeaders);
+    const draftRows = [];
+    for (const j of journals) {
+      if (j.journalNumber == null) continue;
+      const entries = await ecoPaginate<EconomicJournalEntry>(
+        `/journals/${encodeURIComponent(String(j.journalNumber))}/entries`,
+        ecoHeaders,
+      );
+      const mapped = mapEconomicJournalEntries(j.journalNumber, entries).filter(r => r.dato >= '2026-01-01');
+      draftRows.push(...mapped);
+    }
+
+    const { error: delErr } = await admin.from('transactions').delete().eq('source', 'economic_draft');
+    if (delErr) throw delErr;
+
+    const nowIso = new Date().toISOString();
+    for (let i = 0; i < draftRows.length; i += 200) {
+      const batch = draftRows.slice(i, i + 200).map(r => ({
+        dato: r.dato,
+        type: r.type,
+        bilag: r.bilag,
+        tekst: r.tekst,
+        belob: r.belob,
+        konto: r.konto,
+        moms: r.moms,
+        modkonto: r.modkonto,
+        faktura: r.faktura,
+        source: 'economic_draft',
+        economic_entry_id: r.entry_id,
+        synced_at: nowIso,
+      }));
+      const { error: insErr } = await admin.from('transactions').insert(batch);
+      if (insErr) throw insErr;
+    }
+
+    let latest: string | null = null;
+    for (const r of draftRows) {
+      if (!latest || r.dato > latest) latest = r.dato;
+    }
+    return { draftCount: draftRows.length, draftLatestDate: latest };
+  } catch (e) {
+    console.error('syncDraftJournalsFromEconomic failed:', e);
+    return { draftCount: 0, draftLatestDate: null };
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -213,11 +264,13 @@ Deno.serve(async (req) => {
       const appSecretA = Deno.env.get('ECONOMIC_APP_SECRET_TOKEN');
       const grantTokenA = Deno.env.get('ECONOMIC_AGREEMENT_GRANT_TOKEN');
       if (appSecretA && grantTokenA) {
-        await syncCustomersFromEconomic(admin, {
+        const applyHeaders = {
           'X-AppSecretToken': appSecretA,
           'X-AgreementGrantToken': grantTokenA,
           'Content-Type': 'application/json',
-        });
+        };
+        await syncCustomersFromEconomic(admin, applyHeaders);
+        await syncDraftJournalsFromEconomic(admin, applyHeaders);
       }
       return json({ ok: true, ...data });
     }
@@ -313,6 +366,7 @@ Deno.serve(async (req) => {
       const { data: res, error: upErr } = await admin.rpc('economic_upsert_from_staging', { _run: runId, _years_from: '2026-01-01' });
       if (upErr) throw upErr;
       const linkedCustomers = await syncCustomersFromEconomic(admin, ecoHeaders);
+      const { draftCount, draftLatestDate } = await syncDraftJournalsFromEconomic(admin, ecoHeaders);
       if (newPrimo != null) {
         await admin.from('settings').upsert({ key: 'liquidity_config', value: { ...cfg, primoSaldo: newPrimo } }, { onConflict: 'key' });
       }
@@ -321,7 +375,7 @@ Deno.serve(async (req) => {
         added: res.added, updated: res.updated, deleted: res.deleted,
         prev_primo: prevPrimo, new_primo: newPrimo,
       }).eq('id', runId);
-      return json({ run_id: runId, fetched: mapped.length, ...res, linkedCustomers, prevPrimo, newPrimo });
+      return json({ run_id: runId, fetched: mapped.length, ...res, linkedCustomers, draftCount, draftLatestDate, prevPrimo, newPrimo });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       await admin.from('economic_sync_runs').update({ status: 'error', finished_at: new Date().toISOString(), error: msg }).eq('id', runId);

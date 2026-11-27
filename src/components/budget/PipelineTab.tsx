@@ -231,7 +231,7 @@ export default function PipelineTab({ activePL }: Props) {
                         </td>
                         <td className="px-3 py-2 text-xs font-mono text-muted-foreground tabular-nums">{txn.faktura || '–'}</td>
                         <td className="px-3 py-2 text-muted-foreground">{txn.tekst || '–'}</td>
-                        <td className="px-3 py-2 text-center"><Badge variant="outline" className="text-[10px] px-1.5 border-[hsl(var(--budget-positive))]/50 text-[hsl(var(--budget-positive))]">{txn.source === 'economic' ? 'e-conomic' : 'Import'}</Badge></td>
+                        <td className="px-3 py-2 text-center"><Badge variant="outline" className="text-[10px] px-1.5 border-[hsl(var(--budget-positive))]/50 text-[hsl(var(--budget-positive))]">{txn.source === 'economic_draft' ? 'Kassekladde' : txn.source === 'economic' ? 'e-conomic' : 'Import'}</Badge></td>
                         <td className="px-3 py-2 text-right tabular-nums">{fmt(amounts.netto)}</td>
                         <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">{fmt(amounts.momsBeloeb)}</td>
                         <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">{fmt(amounts.brutto)}</td>

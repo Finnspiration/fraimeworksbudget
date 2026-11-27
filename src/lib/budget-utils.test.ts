@@ -401,4 +401,42 @@ describe('e-conomic vs excel VAT handling', () => {
     );
     expect(skyldig).toBeCloseTo(69397.92, 2);
   });
+
+  it('treats economic_draft identically to economic (net amounts, moms balance, bank postings)', () => {
+    const realized = computeRealized(
+      [
+        { dato: '2026-10-15', konto: 3600, belob: 1000, moms: 'I25', source: 'economic_draft' },
+        { dato: '2026-10-18', konto: 1010, belob: -10000, moms: 'U25', source: 'economic_draft' },
+      ],
+      2026,
+      PL
+    );
+    expect(realized['3600-10']).toBeCloseTo(-1000, 2);
+    expect(realized['1010-10']).toBeCloseTo(10000, 2);
+
+    const skyldig = computeEconomicMomsSkyldig(
+      [
+        { dato: '2026-10-15', konto: 6903, belob: 250, source: 'economic_draft' },
+        { dato: '2026-10-18', konto: 6902, belob: -2500, source: 'economic_draft' },
+      ],
+      2026
+    );
+    expect(skyldig).toBeCloseTo(2250, 2);
+
+    const rows = computeLiquiditySection({
+      pl: { res: { r: new Array(12).fill(0), b: new Array(12).fill(0) } },
+      txns: [
+        { dato: '2026-10-15', konto: 5820, belob: -1250, moms: null, source: 'economic_draft' },
+        { dato: '2026-10-18', konto: 5820, belob: 12500, moms: null, source: 'economic_draft' },
+      ],
+      budget: {},
+      plRows: PL,
+      nReal: 10,
+      bskat: [],
+      momsBetalt: [0, 0, 0, 0],
+      config: { primoSaldo: 100000, momsAfregningKonti: [], bskatKonti: [], ovrigGaeldKonti: [], driftskontoKonti: [5820] },
+    });
+    const drift = rows.find(r => r.id === 'liq_drift')!;
+    expect(drift.r[9]).toBeCloseTo(111250, 2);
+  });
 });

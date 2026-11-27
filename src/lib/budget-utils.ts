@@ -5,8 +5,12 @@ export interface PLValues {
   b: number[];
 }
 
+export function isEconomicSource(source?: string | null): boolean {
+  return source === 'economic' || source === 'economic_draft';
+}
+
 function netBelob(belob: number, moms: string | null, source?: string | null): number {
-  if (source === 'economic') return Number(belob);
+  if (isEconomicSource(source)) return Number(belob);
   return moms === 'I25' || moms === 'U25' ? belob / 1.25 : Number(belob);
 }
 
@@ -136,10 +140,10 @@ export function getTxnAmounts(
   source?: string | null
 ): { netto: number; momsBeloeb: number; brutto: number; momsCode: string | null } {
   const isPLAcct = plRows.some(r => r.t === 'acct' && r.nr === konto);
-  const momsCode = source === 'economic' && !isPLAcct ? null : resolveEffectiveMoms(txMoms?.trim(), konto, plRows);
+  const momsCode = isEconomicSource(source) && !isPLAcct ? null : resolveEffectiveMoms(txMoms?.trim(), konto, plRows);
   const hasMoms = momsCode === 'U25' || momsCode === 'I25';
   const absBelob = Math.abs(belob);
-  if (source === 'economic') {
+  if (isEconomicSource(source)) {
     const netto = absBelob;
     const momsBeloeb = hasMoms ? netto * 0.25 : 0;
     return { netto, momsBeloeb, brutto: netto + momsBeloeb, momsCode };
@@ -266,11 +270,11 @@ export function computeRealMomsPerMonth(
     if (!tx.dato) return;
     const d = new Date(tx.dato);
     if (isNaN(d.getTime()) || d.getFullYear() !== YEAR) return;
-    if (tx.source === 'economic' && !plAcctSet.has(tx.konto)) return;
+    if (isEconomicSource(tx.source) && !plAcctSet.has(tx.konto)) return;
     const eff = resolveEffectiveMoms(tx.moms, tx.konto, plRows);
     if (eff !== 'U25' && eff !== 'I25') return;
     const m = d.getMonth();
-    const val = tx.source === 'economic'
+    const val = isEconomicSource(tx.source)
       ? Math.abs(Number(tx.belob)) * 0.25
       : Math.abs(Number(tx.belob)) / 5;
     if (eff === 'U25') salgs[m] += val;
@@ -292,7 +296,7 @@ export function computeEconomicMomsSkyldig(
   let found = false;
   let sum = 0;
   for (const tx of txns) {
-    if (tx.source !== 'economic' || !MOMS_BALANCE_ACCOUNTS.has(tx.konto)) continue;
+    if (!isEconomicSource(tx.source) || !MOMS_BALANCE_ACCOUNTS.has(tx.konto)) continue;
     if (!tx.dato) continue;
     const d = new Date(tx.dato);
     if (isNaN(d.getTime()) || d.getFullYear() !== year) continue;
@@ -431,7 +435,7 @@ export function computeLiquiditySection(params: {
   // When e-conomic bank postings exist on driftskontoKonti, use actual cash movements
   // on those bank accounts (payment dates, no double counting) instead of accrual P&L.
   const driftSet = new Set(config.driftskontoKonti ?? []);
-  const useActualBankPostings = driftSet.size > 0 && txns.some(tx => tx.source === 'economic' && driftSet.has(tx.konto));
+  const useActualBankPostings = driftSet.size > 0 && txns.some(tx => isEconomicSource(tx.source) && driftSet.has(tx.konto));
   const bankFlowReal = new Array(12).fill(0);
   if (useActualBankPostings) {
     txns.forEach(tx => {
