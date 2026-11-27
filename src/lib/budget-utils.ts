@@ -131,11 +131,17 @@ export function getTxnAmounts(
   belob: number,
   txMoms: string | null | undefined,
   konto: number,
-  plRows: PLRow[]
+  plRows: PLRow[],
+  source?: string | null
 ): { netto: number; momsBeloeb: number; brutto: number; momsCode: string | null } {
-  const momsCode = resolveEffectiveMoms(txMoms, konto, plRows);
+  const momsCode = resolveEffectiveMoms(txMoms?.trim(), konto, plRows);
   const hasMoms = momsCode === 'U25' || momsCode === 'I25';
   const absBelob = Math.abs(belob);
+  if (source === 'economic') {
+    const netto = absBelob;
+    const momsBeloeb = hasMoms ? netto * 0.25 : 0;
+    return { netto, momsBeloeb, brutto: netto + momsBeloeb, momsCode };
+  }
   const netto = hasMoms ? absBelob / 1.25 : absBelob;
   const momsBeloeb = hasMoms ? absBelob - netto : 0;
   return { netto, momsBeloeb, brutto: absBelob, momsCode };

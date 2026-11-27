@@ -163,6 +163,7 @@ export default function PipelineTab({ activePL }: Props) {
                 <thead className="sticky top-0 z-10 bg-card">
                   <tr className="border-b text-xs text-muted-foreground">
                     <th className="text-left px-3 py-2">Kunde</th>
+                    <th className="text-left px-3 py-2">Faktura</th>
                     <th className="text-left px-3 py-2">Beskrivelse</th>
                     <th className="text-center px-3 py-2 text-[10px]">Kilde</th>
                     <th className="text-right px-3 py-2">Ekskl. moms</th>
@@ -182,6 +183,7 @@ export default function PipelineTab({ activePL }: Props) {
                     return (
                       <tr key={j.id} className={`border-b border-border/30 ${j.status === 'tabt' ? 'opacity-50' : ''}`}>
                         <td className="px-3 py-2 font-medium">{j.customers?.name || '–'}</td>
+                        <td className="px-3 py-2 text-xs text-muted-foreground tabular-nums">–</td>
                         <td className="px-3 py-2">{j.description}</td>
                         <td className="px-3 py-2 text-center"><Badge variant="outline" className="text-[10px] px-1.5">Manuel</Badge></td>
                         <td className="px-3 py-2 text-right tabular-nums">{fmt(amounts.netto)}</td>
@@ -211,7 +213,7 @@ export default function PipelineTab({ activePL }: Props) {
                     );
                   })}
                   {revenueTxns.map(txn => {
-                    const amounts = getTxnAmounts(txn.belob, txn.moms, txn.konto, activePL);
+                    const amounts = getTxnAmounts(txn.belob, txn.moms, txn.konto, activePL, txn.source);
                     return (
                       <tr key={`txn-${txn.id}`} className="border-b border-border/30 bg-[hsl(var(--budget-positive))]/5">
                         <td className="px-3 py-2">
@@ -219,7 +221,7 @@ export default function PipelineTab({ activePL }: Props) {
                             value={txn.customer_id || ''}
                             onValueChange={(v) => assignCustomerToTxn.mutate({ id: txn.id, customer_id: v || null })}
                           >
-                            <SelectTrigger className="h-7 w-32 text-xs">
+                            <SelectTrigger className="h-7 w-40 text-xs">
                               <SelectValue placeholder="Vælg kunde...">{txn.customers?.name || 'Vælg kunde...'}</SelectValue>
                             </SelectTrigger>
                             <SelectContent>
@@ -227,8 +229,9 @@ export default function PipelineTab({ activePL }: Props) {
                             </SelectContent>
                           </Select>
                         </td>
+                        <td className="px-3 py-2 text-xs font-mono text-muted-foreground tabular-nums">{txn.faktura || '–'}</td>
                         <td className="px-3 py-2 text-muted-foreground">{txn.tekst || '–'}</td>
-                        <td className="px-3 py-2 text-center"><Badge variant="outline" className="text-[10px] px-1.5 border-[hsl(var(--budget-positive))]/50 text-[hsl(var(--budget-positive))]">Import</Badge></td>
+                        <td className="px-3 py-2 text-center"><Badge variant="outline" className="text-[10px] px-1.5 border-[hsl(var(--budget-positive))]/50 text-[hsl(var(--budget-positive))]">{txn.source === 'economic' ? 'e-conomic' : 'Import'}</Badge></td>
                         <td className="px-3 py-2 text-right tabular-nums">{fmt(amounts.netto)}</td>
                         <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">{fmt(amounts.momsBeloeb)}</td>
                         <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">{fmt(amounts.brutto)}</td>
@@ -241,7 +244,7 @@ export default function PipelineTab({ activePL }: Props) {
                     );
                   })}
                   {jobs.length === 0 && revenueTxns.length === 0 && (
-                    <tr><td colSpan={11} className="px-3 py-6 text-center text-muted-foreground">Ingen jobs endnu — tilføj dit første pipeline-job ovenfor</td></tr>
+                    <tr><td colSpan={12} className="px-3 py-6 text-center text-muted-foreground">Ingen jobs endnu — tilføj dit første pipeline-job ovenfor</td></tr>
                   )}
                 </tbody>
               </table>

@@ -101,6 +101,8 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
         qc.invalidateQueries({ queryKey: ['economic_sync_runs'] }),
         qc.invalidateQueries({ queryKey: ['economic_backup_count'] }),
         qc.invalidateQueries({ queryKey: ['db_transactions'] }),
+        qc.invalidateQueries({ queryKey: ['revenue_transactions'] }),
+        qc.invalidateQueries({ queryKey: ['customers'] }),
         qc.invalidateQueries({ queryKey: ['db_settings'] }),
         qc.invalidateQueries({ queryKey: ['future_expenses'] }),
       ]);

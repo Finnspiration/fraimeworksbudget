@@ -62,6 +62,91 @@ async function fetchPrimoFromEconomic(
   return found ? Math.round(total * 100) / 100 : null;
 }
 
+async function syncCustomersFromEconomic(
+  admin: ReturnType<typeof createClient>,
+  ecoHeaders: Record<string, string>,
+): Promise<number> {
+  try {
+    const [ecoCustomers, bookedInvoices] = await Promise.all([
+      ecoPaginate<{ customerNumber: number; name?: string; email?: string }>('/customers', ecoHeaders),
+      ecoPaginate<{ bookedInvoiceNumber: number; date?: string; customer?: { customerNumber?: number }; recipient?: { name?: string } }>('/invoices/booked', ecoHeaders),
+    ]);
+
+    const ecoCustByNr = new Map<number, { name: string; email: string | null }>();
+    for (const c of ecoCustomers) {
+      if (c.customerNumber != null && c.name?.trim()) {
+        ecoCustByNr.set(c.customerNumber, { name: c.name.trim(), email: c.email?.trim() || null });
+      }
+    }
+
+    // Build invoiceNumber -> { name, email } for 2026+ invoices
+    const invToCust = new Map<string, { name: string; email: string | null }>();
+    for (const inv of bookedInvoices) {
+      if (inv.date && inv.date < '2026-01-01') continue;
+      if (inv.bookedInvoiceNumber == null) continue;
+      const fromCust = inv.customer?.customerNumber != null ? ecoCustByNr.get(inv.customer.customerNumber) : undefined;
+      const name = fromCust?.name || inv.recipient?.name?.trim();
+      if (name) {
+        invToCust.set(String(inv.bookedInvoiceNumber), { name, email: fromCust?.email ?? null });
+      }
+    }
+    if (invToCust.size === 0) return 0;
+
+    // Match existing customers by case-insensitive name, insert missing ones
+    const { data: existing } = await admin.from('customers').select('id, name');
+    const byLowerName = new Map<string, string>();
+    for (const c of existing || []) {
+      if (c.name) byLowerName.set(c.name.trim().toLowerCase(), c.id);
+    }
+
+    const needed = new Map<string, { name: string; contact_email: string | null }>();
+    for (const info of invToCust.values()) {
+      const key = info.name.toLowerCase();
+      if (!byLowerName.has(key) && !needed.has(key)) {
+        needed.set(key, { name: info.name, contact_email: info.email });
+      }
+    }
+    if (needed.size > 0) {
+      const { data: inserted } = await admin
+        .from('customers')
+        .insert(Array.from(needed.values()))
+        .select('id, name');
+      for (const c of inserted || []) {
+        if (c.name) byLowerName.set(c.name.trim().toLowerCase(), c.id);
+      }
+    }
+
+    // Link unlinked e-conomic transactions that have a matching faktura number
+    const { data: unlinked } = await admin
+      .from('transactions')
+      .select('id, faktura')
+      .eq('source', 'economic')
+      .is('customer_id', null)
+      .not('faktura', 'is', null);
+
+    let linked = 0;
+    const idsByCustomer = new Map<string, number[]>();
+    for (const t of unlinked || []) {
+      if (!t.faktura) continue;
+      const info = invToCust.get(String(t.faktura));
+      if (!info) continue;
+      const cid = byLowerName.get(info.name.toLowerCase());
+      if (!cid) continue;
+      const arr = idsByCustomer.get(cid);
+      if (arr) arr.push(t.id);
+      else idsByCustomer.set(cid, [t.id]);
+    }
+    for (const [cid, ids] of idsByCustomer.entries()) {
+      const { error } = await admin.from('transactions').update({ customer_id: cid }).in('id', ids);
+      if (!error) linked += ids.length;
+    }
+    return linked;
+  } catch (e) {
+    console.error('syncCustomersFromEconomic failed:', e);
+    return 0;
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -115,6 +200,15 @@ Deno.serve(async (req) => {
         const { data: cfgRow } = await admin.from('settings').select('value').eq('key', 'liquidity_config').maybeSingle();
         const cfg = (cfgRow?.value as Record<string, unknown>) || {};
         await admin.from('settings').upsert({ key: 'liquidity_config', value: { ...cfg, primoSaldo: Number(runRow.new_primo) } }, { onConflict: 'key' });
+      }
+      const appSecretA = Deno.env.get('ECONOMIC_APP_SECRET_TOKEN');
+      const grantTokenA = Deno.env.get('ECONOMIC_AGREEMENT_GRANT_TOKEN');
+      if (appSecretA && grantTokenA) {
+        await syncCustomersFromEconomic(admin, {
+          'X-AppSecretToken': appSecretA,
+          'X-AgreementGrantToken': grantTokenA,
+          'Content-Type': 'application/json',
+        });
       }
       return json({ ok: true, ...data });
     }
@@ -209,6 +303,7 @@ Deno.serve(async (req) => {
 
       const { data: res, error: upErr } = await admin.rpc('economic_upsert_from_staging', { _run: runId, _years_from: '2026-01-01' });
       if (upErr) throw upErr;
+      const linkedCustomers = await syncCustomersFromEconomic(admin, ecoHeaders);
       if (newPrimo != null) {
         await admin.from('settings').upsert({ key: 'liquidity_config', value: { ...cfg, primoSaldo: newPrimo } }, { onConflict: 'key' });
       }
@@ -217,7 +312,7 @@ Deno.serve(async (req) => {
         added: res.added, updated: res.updated, deleted: res.deleted,
         prev_primo: prevPrimo, new_primo: newPrimo,
       }).eq('id', runId);
-      return json({ run_id: runId, fetched: mapped.length, ...res, prevPrimo, newPrimo });
+      return json({ run_id: runId, fetched: mapped.length, ...res, linkedCustomers, prevPrimo, newPrimo });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       await admin.from('economic_sync_runs').update({ status: 'error', finished_at: new Date().toISOString(), error: msg }).eq('id', runId);

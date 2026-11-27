@@ -75,7 +75,7 @@ export function mapEconomicEntries(entries: EconomicEntry[]): MappedRow[] {
       tekst: e.text ?? null,
       belob,
       konto,
-      moms: e.vatAccount?.vatCode ?? null,
+      moms: e.vatAccount?.vatCode?.trim() || null,
       modkonto,
       faktura,
     });

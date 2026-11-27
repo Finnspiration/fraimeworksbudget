@@ -36,6 +36,7 @@ export interface RevenueTransaction {
   tekst: string | null;
   faktura: string | null;
   moms: string | null;
+  source: string | null;
   customer_id: string | null;
   customers: { name: string } | null;
 }
@@ -76,7 +77,7 @@ export function useRevenueTransactions(activePL?: PLRow[]) {
     queryFn: async () => {
       let query = supabase
         .from('transactions')
-        .select('id, dato, belob, konto, tekst, faktura, moms, customer_id, customers(name)')
+        .select('id, dato, belob, konto, tekst, faktura, moms, source, customer_id, customers(name)')
         .lt('belob', 0)
         .order('dato', { ascending: false });
       if (revAccounts.length > 0) {

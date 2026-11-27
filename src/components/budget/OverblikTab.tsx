@@ -121,7 +121,7 @@ export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = 
     // Tilføj kassekladde-indbetalinger eks. moms
     for (const txn of revenueTxns) {
       if (!txn.customer_id || !txn.customers?.name) continue;
-      const amounts = getTxnAmounts(txn.belob, txn.moms, txn.konto, activePL);
+      const amounts = getTxnAmounts(txn.belob, txn.moms, txn.konto, activePL, txn.source);
       map[txn.customers.name] = (map[txn.customers.name] || 0) + amounts.netto;
     }
     return Object.entries(map)
