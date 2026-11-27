@@ -1,5 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { getRevenueAccounts } from '@/lib/budget-utils';
+import type { PLRow } from '@/data/budget-constants';
 
 export interface Customer {
   id: string;
@@ -66,15 +68,21 @@ export function usePipelineJobs() {
   });
 }
 
-export function useRevenueTransactions() {
+export function useRevenueTransactions(activePL?: PLRow[]) {
+  const revAccounts = activePL ? Array.from(getRevenueAccounts(activePL)).sort((a, b) => a - b) : [];
   return useQuery({
-    queryKey: ['revenue_transactions'],
+    queryKey: ['revenue_transactions', revAccounts],
+    enabled: !activePL || revAccounts.length > 0,
     queryFn: async () => {
-      const { data, error } = await supabase
+      let query = supabase
         .from('transactions')
         .select('id, dato, belob, konto, tekst, faktura, moms, customer_id, customers(name)')
         .lt('belob', 0)
         .order('dato', { ascending: false });
+      if (revAccounts.length > 0) {
+        query = query.in('konto', revAccounts);
+      }
+      const { data, error } = await query;
       if (error) throw error;
       return data as RevenueTransaction[];
     },

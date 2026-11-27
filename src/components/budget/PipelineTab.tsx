@@ -35,7 +35,7 @@ interface Props {
 export default function PipelineTab({ activePL }: Props) {
   const { data: customers = [], isLoading: loadingC } = useCustomers();
   const { data: jobs = [], isLoading: loadingJ } = usePipelineJobs();
-  const { data: revenueTxns = [] } = useRevenueTransactions();
+  const { data: revenueTxns = [] } = useRevenueTransactions(activePL);
   const createCustomer = useCreateCustomer();
   const deleteCustomer = useDeleteCustomer();
   const createJob = useCreateJob();
