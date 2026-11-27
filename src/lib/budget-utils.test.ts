@@ -426,14 +426,14 @@ describe('e-conomic vs excel VAT handling', () => {
     const rows = computeLiquiditySection({
       pl: { res: { r: new Array(12).fill(0), b: new Array(12).fill(0) } },
       txns: [
-        { dato: '2026-10-15', konto: 5820, belob: -1250, moms: null, source: 'economic_draft' },
-        { dato: '2026-10-18', konto: 5820, belob: 12500, moms: null, source: 'economic_draft' },
+        { dato: '2026-10-15', konto: 5820, belob: -1250, moms: '', source: 'economic_draft' },
+        { dato: '2026-10-18', konto: 5820, belob: 12500, moms: '', source: 'economic_draft' },
       ],
-      budget: {},
       plRows: PL,
       nReal: 10,
       bskat: [],
       momsBetalt: [0, 0, 0, 0],
+      andenGeld: 0,
       config: { primoSaldo: 100000, momsAfregningKonti: [], bskatKonti: [], andenGeldKonti: [], driftskontoKonti: [5820] },
     });
     const drift = rows.find(r => r.id === 'liq_drift')!;
