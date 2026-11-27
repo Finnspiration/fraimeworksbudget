@@ -16,7 +16,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { RefreshCw, Play, CheckCircle2, AlertCircle, FileDiff } from 'lucide-react';
+import { RefreshCw, Play, CheckCircle2, AlertCircle } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 import logoImg from '@/assets/logo.png';
 
@@ -24,7 +24,6 @@ interface CompRow { konto: number; m: number; excelSum: number; apiSum: number; 
 interface BankBalanceRow { m: number; flow: number; apiBalance: number; computedBalance: number; }
 interface UnmatchedLink { id: number; dato: string; bilag: string | null; konto: number; belob: number; tekst: string | null; kunde: boolean; fremtidig: boolean; }
 interface LinksReport { total: number; matched: number; unmatched: UnmatchedLink[]; }
-interface EcoAccount { nr: number; name: string; type: string; moms: string; }
 
 interface Props {
   activePL: PLRow[];
@@ -36,7 +35,6 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
   const qc = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
   const [onlyDiffs, setOnlyDiffs] = useState(true);
-  const [ecoAccounts, setEcoAccounts] = useState<EcoAccount[] | null>(null);
   const [confirmAction, setConfirmAction] = useState<'apply' | null>(null);
   const [driftInput, setDriftInput] = useState<string>(() => {
     const list = liquidityConfig.driftskontoKonti;
@@ -143,11 +141,6 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
     }
   };
 
-  const handleCompareAccounts = async () => {
-    const res = await invoke({ mode: 'accounts' }, 'accounts');
-    if (res?.accounts) setEcoAccounts(res.accounts);
-  };
-
   const rawComp = pendingDryRun?.comparison as unknown as (CompRow[] | { rows?: CompRow[]; bankBalance?: BankBalanceRow[]; bankAccounts?: number[] } | null);
   const allCompRows: CompRow[] = Array.isArray(rawComp) ? rawComp : (rawComp?.rows || []);
   const bankBalance: BankBalanceRow[] = Array.isArray(rawComp) ? [] : (rawComp?.bankBalance || []);
@@ -156,14 +149,6 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
     r => !onlyDiffs || Math.abs(r.apiSum - r.excelSum) >= 0.01 || r.apiN !== r.excelN
   );
   const links = pendingDryRun?.links as unknown as LinksReport | null;
-
-  const accountDiffs = useMemo(() => {
-    if (!ecoAccounts) return [];
-    return ecoAccounts.filter(a => {
-      const local = acctMap.get(a.nr);
-      return !local || local.lbl !== a.name || (a.moms && local.moms !== a.moms);
-    });
-  }, [ecoAccounts, acctMap]);
 
   return (
     <Card>
@@ -220,9 +205,6 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
               <RefreshCw className="h-3.5 w-3.5 mr-1" />{busy === 'sync' ? 'Synkroniserer...' : 'Hent fra e-conomic nu'}
             </Button>
           )}
-          <Button size="sm" variant="ghost" onClick={handleCompareAccounts} disabled={!!busy}>
-            <FileDiff className="h-3.5 w-3.5 mr-1" />Sammenlign kontoplan med e-conomic
-          </Button>
         </div>
 
         {pendingDryRun && !activeApplied && (
@@ -314,40 +296,6 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
                         <td className="p-1.5 text-right font-mono">{fmtDec(r.apiSum)}</td>
                         <td className="p-1.5 text-right font-mono font-medium">{fmtDec(diff)}</td>
                         <td className="p-1.5 text-right font-mono">{r.excelN}/{r.apiN}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {ecoAccounts && (
-          <div className="space-y-2 rounded-lg border p-3 bg-muted/20">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-medium">Kontoplan-sammenligning (skrivebeskyttet): {accountDiffs.length} afvigelser ud af {ecoAccounts.length} konti i e-conomic</span>
-              <Button size="sm" variant="ghost" onClick={() => setEcoAccounts(null)}>Luk</Button>
-            </div>
-            <div className="max-h-56 overflow-auto rounded border bg-background">
-              <table className="w-full text-xs">
-                <thead className="sticky top-0 bg-muted">
-                  <tr>
-                    <th className="text-left p-1.5">Nr</th>
-                    <th className="text-left p-1.5">e-conomic navn</th>
-                    <th className="text-left p-1.5">Lokal kontoplan</th>
-                    <th className="text-left p-1.5">Moms (e-c / lokal)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {accountDiffs.slice(0, 100).map(a => {
-                    const local = acctMap.get(a.nr);
-                    return (
-                      <tr key={a.nr} className="border-t">
-                        <td className="p-1.5 font-mono">{a.nr}</td>
-                        <td className="p-1.5">{a.name}</td>
-                        <td className="p-1.5 text-muted-foreground">{local ? local.lbl : 'Mangler lokalt'}</td>
-                        <td className="p-1.5 font-mono">{a.moms || '–'} / {local?.moms || '–'}</td>
                       </tr>
                     );
                   })}
