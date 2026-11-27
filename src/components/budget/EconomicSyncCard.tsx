@@ -16,7 +16,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { RefreshCw, Play, CheckCircle2, RotateCcw, AlertCircle, FileDiff } from 'lucide-react';
+import { RefreshCw, Play, CheckCircle2, AlertCircle, FileDiff } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 import logoImg from '@/assets/logo.png';
 
@@ -37,7 +37,7 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
   const [busy, setBusy] = useState<string | null>(null);
   const [onlyDiffs, setOnlyDiffs] = useState(true);
   const [ecoAccounts, setEcoAccounts] = useState<EcoAccount[] | null>(null);
-  const [confirmAction, setConfirmAction] = useState<'apply' | 'undo' | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'apply' | null>(null);
   const [driftInput, setDriftInput] = useState<string>(() => {
     const list = liquidityConfig.driftskontoKonti;
     return list && list.length > 0 ? list.join(', ') : '5820';
@@ -60,14 +60,6 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
       const { data, error } = await supabase.from('economic_sync_runs').select('*').order('started_at', { ascending: false }).limit(10);
       if (error) throw error;
       return data || [];
-    },
-  });
-
-  const { data: backupCount = 0 } = useQuery({
-    queryKey: ['economic_backup_count'],
-    queryFn: async () => {
-      const { count } = await supabase.from('transactions_backup_excel').select('*', { count: 'exact', head: true });
-      return count ?? 0;
     },
   });
 
@@ -113,7 +105,6 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
       if (data?.error) throw new Error(data.error);
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['economic_sync_runs'] }),
-        qc.invalidateQueries({ queryKey: ['economic_backup_count'] }),
         qc.invalidateQueries({ queryKey: ['economic_draft_stats'] }),
         qc.invalidateQueries({ queryKey: ['db_transactions'] }),
         qc.invalidateQueries({ queryKey: ['revenue_transactions'] }),
@@ -139,7 +130,7 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
     if (!pendingDryRun) return;
     setConfirmAction(null);
     const res = await invoke({ mode: 'apply', run_id: pendingDryRun.id }, 'apply');
-    if (res) toast({ title: 'FraimeWorks · e-conomic', description: `Erstattet: ${res.added} posteringer indsat, ${res.removedExcel} Excel-rækker arkiveret.` });
+    if (res) toast({ title: 'FraimeWorks · e-conomic', description: `Erstattet: ${res.added} posteringer indsat, ${res.removedExcel} tidligere rækker arkiveret.` });
   };
 
   const handleSyncNow = async () => {
@@ -150,12 +141,6 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
         : '';
       toast({ title: 'FraimeWorks · e-conomic', description: `Synkroniseret: ${res.added} nye, ${res.updated} opdateret, ${res.deleted} fjernet.${draftPart}` });
     }
-  };
-
-  const handleUndo = async () => {
-    setConfirmAction(null);
-    const res = await invoke({ mode: 'undo' }, 'undo');
-    if (res) toast({ title: 'FraimeWorks · e-conomic', description: `Gendannet ${res.restored} Excel-posteringer.` });
   };
 
   const handleCompareAccounts = async () => {
@@ -235,11 +220,6 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
               <RefreshCw className="h-3.5 w-3.5 mr-1" />{busy === 'sync' ? 'Synkroniserer...' : 'Hent fra e-conomic nu'}
             </Button>
           )}
-          {activeApplied && backupCount > 0 && (
-            <Button size="sm" variant="outline" onClick={() => setConfirmAction('undo')} disabled={!!busy}>
-              <RotateCcw className="h-3.5 w-3.5 mr-1" />Fortryd ({backupCount} Excel-rækker i backup)
-            </Button>
-          )}
           <Button size="sm" variant="ghost" onClick={handleCompareAccounts} disabled={!!busy}>
             <FileDiff className="h-3.5 w-3.5 mr-1" />Sammenlign kontoplan med e-conomic
           </Button>
@@ -315,10 +295,10 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
                   <tr>
                     <th className="text-left p-1.5">Konto</th>
                     <th className="text-left p-1.5">Md</th>
-                    <th className="text-right p-1.5">Excel sum</th>
-                    <th className="text-right p-1.5">API sum</th>
+                    <th className="text-right p-1.5">Tidligere sum</th>
+                    <th className="text-right p-1.5">e-conomic sum</th>
                     <th className="text-right p-1.5">Forskel</th>
-                    <th className="text-right p-1.5">Rækker (E/A)</th>
+                    <th className="text-right p-1.5">Rækker (før/nu)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -386,18 +366,16 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
               <span className="text-xs font-medium text-muted-foreground">FraimeWorks · e-conomic</span>
             </div>
             <AlertDialogTitle>
-              {confirmAction === 'apply' ? 'Godkend og erstat 2026-posteringer?' : 'Fortryd skift til e-conomic?'}
+              Godkend og erstat 2026-posteringer?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {confirmAction === 'apply'
-                ? 'Alle 2026 Excel-posteringer erstattes med data fra e-conomic. Der gemmes automatisk en backup, så du altid kan fortryde.'
-                : 'Skiftet til e-conomic fortrydes, og de gemte Excel-posteringer samt tidligere primo-saldo gendannes.'}
+              Tidligere 2026-posteringer erstattes med data fra e-conomic. Der gemmes automatisk en sikkerhedskopi.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Annuller</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmAction === 'apply' ? handleApply : handleUndo}>
-              {confirmAction === 'apply' ? 'Godkend og erstat' : 'Gendan Excel-posteringer'}
+            <AlertDialogAction onClick={handleApply}>
+              Godkend og erstat
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
