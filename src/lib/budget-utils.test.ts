@@ -318,8 +318,8 @@ describe('computeLiquiditySection - liq_drift.proj', () => {
       pl,
       plRows: PL,
       txns: [
-        { id: 1, dato: '2026-01-15', type: 'Kundefaktura', bilag: '1', tekst: 'Faktura', belob: -10000, konto: 1010, moms: 'U25', source: 'economic' },
-        { id: 2, dato: '2026-02-10', type: 'Kundeindbetaling', bilag: '2', tekst: 'Indbetaling', belob: 12500, konto: 5820, moms: null, source: 'economic' },
+        { dato: '2026-01-15', belob: -10000, konto: 1010, moms: 'U25', source: 'economic' },
+        { dato: '2026-02-10', belob: 12500, konto: 5820, moms: null, source: 'economic' },
       ],
       momsBetalt: [0, 0, 0, 0],
       bskat: [],

@@ -286,7 +286,7 @@ export interface LiquidityRow {
 export function computeLiquiditySection(params: {
   pl: Record<string | number, PLValues>;
   plRows: PLRow[];
-  txns: { dato: string; konto: number; belob: number; moms: string | null }[];
+  txns: { dato: string; konto: number; belob: number; moms: string | null; source?: string }[];
   momsBetalt: number[];
   bskat: BskatRate[];
   andenGeld: number;
