@@ -434,7 +434,7 @@ describe('e-conomic vs excel VAT handling', () => {
       nReal: 10,
       bskat: [],
       momsBetalt: [0, 0, 0, 0],
-      config: { primoSaldo: 100000, momsAfregningKonti: [], bskatKonti: [], ovrigGaeldKonti: [], driftskontoKonti: [5820] },
+      config: { primoSaldo: 100000, momsAfregningKonti: [], bskatKonti: [], andenGeldKonti: [], driftskontoKonti: [5820] },
     });
     const drift = rows.find(r => r.id === 'liq_drift')!;
     expect(drift.r[9]).toBeCloseTo(111250, 2);
