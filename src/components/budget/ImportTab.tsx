@@ -1,14 +1,11 @@
-import { useState, useRef, useCallback, useMemo } from 'react';
-import * as XLSX from 'xlsx';
+import { useState, useMemo } from 'react';
 import { fmtDec } from '@/lib/budget-utils';
-import { parseTransactionsFromSheet } from '@/lib/import-utils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandInput, CommandList, CommandEmpty, CommandItem, CommandGroup } from '@/components/ui/command';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,9 +18,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import type { Transaction, PLRow, LiquidityConfig } from '@/data/budget-constants';
 import { PL } from '@/data/budget-constants';
-import { Upload, Trash2, FileSpreadsheet, Check, AlertCircle, ArrowUpDown, ArrowUp, ArrowDown, Search, BookOpen, RotateCcw, ChevronsUpDown, ChevronDown, ChevronRight } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
-import { useQueryClient } from '@tanstack/react-query';
+import { Trash2, Check, ArrowUpDown, ArrowUp, ArrowDown, Search, ChevronsUpDown } from 'lucide-react';
 import EconomicSyncCard from '@/components/budget/EconomicSyncCard';
 import logoImg from '@/assets/logo.png';
 
@@ -31,20 +26,14 @@ interface Props {
   txns: Transaction[];
   setTxns: React.Dispatch<React.SetStateAction<Transaction[]>>;
   customPL: PLRow[] | null;
-  setCustomPL: React.Dispatch<React.SetStateAction<PLRow[] | null>>;
   liquidityConfig: LiquidityConfig;
   setLiquidityConfig: (v: LiquidityConfig) => void;
-  onImportComplete?: (txns: Transaction[]) => void;
 }
 
 type SortKey = 'dato' | 'belob' | 'konto' | 'type' | 'bilag';
 type SortDir = 'asc' | 'desc';
 
-export default function ImportTab({ txns, setTxns, customPL, setCustomPL, liquidityConfig, setLiquidityConfig, onImportComplete }: Props) {
-  const queryClient = useQueryClient();
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [preview, setPreview] = useState<Transaction[] | null>(null);
-  const [status, setStatus] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
+export default function ImportTab({ txns, setTxns, customPL, liquidityConfig, setLiquidityConfig }: Props) {
   const [sortKey, setSortKey] = useState<SortKey>('dato');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [searchTerm, setSearchTerm] = useState('');
@@ -53,126 +42,12 @@ export default function ImportTab({ txns, setTxns, customPL, setCustomPL, liquid
   const [filterDateFrom, setFilterDateFrom] = useState('');
   const [filterDateTo, setFilterDateTo] = useState('');
   const [editingMoms, setEditingMoms] = useState<number | null>(null);
-  const kontoPlanRef = useRef<HTMLInputElement>(null);
-  const [confirmAction, setConfirmAction] = useState<'reset_pl' | 'clear_txns' | null>(null);
-  const [kontoPlanPreview, setKontoPlanPreview] = useState<PLRow[] | null>(null);
-  const [kontoPlanMeta, setKontoPlanMeta] = useState<{ origType: number; moms: string; sumfra: string }[]>([]);
-  const [kontoPlanStatus, setKontoPlanStatus] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
+  const [confirmClearTxns, setConfirmClearTxns] = useState(false);
 
   const activePL = customPL ?? PL;
   const acctList = useMemo(() => activePL.filter(r => (r.t === 'acct' || r.t === 'bal') && r.nr), [activePL]);
   const acctMap = useMemo(() => new Map(acctList.map(r => [r.nr!, r.lbl || ''])), [acctList]);
   const [kontoPopoverOpen, setKontoPopoverOpen] = useState<number | null>(null);
-
-  const parseFile = useCallback((file: File) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const data = new Uint8Array(e.target!.result as ArrayBuffer);
-      const wb = XLSX.read(data, { type: 'array', cellDates: true });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const rows: (string | number | null)[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null });
-      const { parsed, error } = parseTransactionsFromSheet(rows, activePL);
-      if (error) { setStatus({ type: 'error', msg: error }); return; }
-      if (parsed.length === 0) { setStatus({ type: 'error', msg: 'Ingen gyldige rækker fundet' }); return; }
-      setPreview(parsed);
-      setStatus(null);
-    };
-    reader.readAsArrayBuffer(file);
-  }, [activePL]);
-
-  const handleDrop = useCallback((e: React.DragEvent) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) parseFile(f); }, [parseFile]);
-
-  const txnKey = (t: Transaction) => `${t.bilag}_${t.dato}_${t.konto}_${t.belob}`;
-
-  const existingMap = useMemo(() => {
-    const m = new Map<string, Transaction>();
-    txns.forEach(t => m.set(txnKey(t), t));
-    return m;
-  }, [txns]);
-
-  const { newRows, dupRows, updatedRows } = useMemo(() => {
-    if (!preview) return { newRows: [] as Transaction[], dupRows: [] as Transaction[], updatedRows: [] as Transaction[] };
-    const n: Transaction[] = [], d: Transaction[] = [], u: Transaction[] = [];
-    preview.forEach(t => {
-      const key = txnKey(t);
-      const existing = existingMap.get(key);
-      if (!existing) n.push(t);
-      else if (existing.tekst !== t.tekst || existing.faktura !== t.faktura
-               || existing.moms !== t.moms || existing.modkonto !== t.modkonto)
-        u.push(t);
-      else d.push(t);
-    });
-    return { newRows: n, dupRows: d, updatedRows: u };
-  }, [preview, existingMap]);
-
-  const doImport = async () => {
-    if (!newRows.length && !updatedRows.length) return;
-
-    const toDbRow = (t: Transaction) => ({
-      dato: t.dato || null,
-      type: t.type,
-      bilag: String(t.bilag),
-      tekst: t.tekst,
-      belob: t.belob,
-      konto: t.konto,
-      moms: t.moms,
-      modkonto: t.modkonto ?? null,
-      faktura: t.faktura ?? null,
-      customer_id: t.customer_id ?? null,
-    });
-
-    try {
-      // Apply updates by matching on natural key (bilag+dato+konto+belob)
-      for (const u of updatedRows) {
-        const existing = existingMap.get(txnKey(u));
-        if (existing?.id != null) {
-          await supabase.from('transactions').update({
-            tekst: u.tekst,
-            faktura: u.faktura ?? null,
-            moms: u.moms,
-            modkonto: u.modkonto ?? null,
-          }).eq('id', existing.id);
-        }
-      }
-
-      // Insert new rows in batches, letting the DB assign real ids
-      if (newRows.length) {
-        const rows = newRows.map(toDbRow);
-        for (let i = 0; i < rows.length; i += 50) {
-          const { error } = await supabase.from('transactions').insert(rows.slice(i, i + 50));
-          if (error) throw error;
-        }
-      }
-    } catch (err) {
-      console.error('Import failed:', err);
-      setStatus({ type: 'error', msg: `Import fejlede: ${(err as Error).message}` });
-      return;
-    }
-
-    // Refetch transactions so we have the real DB-assigned ids
-    await queryClient.refetchQueries({ queryKey: ['db_transactions'] });
-    const freshTxns = (queryClient.getQueryData(['db_transactions']) as Transaction[] | undefined) ?? [];
-
-    // Check for account numbers not in the active chart of accounts
-    const acctNrs = new Set(activePL.filter(r => (r.t === 'acct' || r.t === 'bal') && r.nr).map(r => r.nr!));
-    const allImportedKonti = new Set([...newRows, ...updatedRows].map(t => t.konto));
-    const missingKonti = [...allImportedKonti].filter(k => !acctNrs.has(k)).sort((a, b) => a - b);
-
-    const parts: string[] = [];
-    if (newRows.length) parts.push(`${newRows.length} nye`);
-    if (updatedRows.length) parts.push(`${updatedRows.length} opdaterede`);
-    let msg = `✓ Importerede ${parts.join(' og ')} posteringer${dupRows.length ? ` (${dupRows.length} uændrede sprunget over)` : ''}`;
-    if (missingKonti.length > 0) {
-      msg += ` ⚠️ Kontonumre ikke fundet i kontoplanen: ${missingKonti.join(', ')}. Genimportér kontoplanen for at inkludere disse.`;
-    }
-    setStatus({ type: missingKonti.length > 0 ? 'error' : 'success', msg });
-    setPreview(null);
-
-    // Trigger future-expense matching against the fresh list (real ids)
-    if (onImportComplete) {
-      onImportComplete(freshTxns);
-    }
-  };
 
   // Unique types for filter dropdown
   const uniqueTypes = useMemo(() => {
@@ -222,308 +97,22 @@ export default function ImportTab({ txns, setTxns, customPL, setCustomPL, liquid
     return sortDir === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />;
   };
 
-
-  const parseKontoPlan = useCallback((file: File) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const data = new Uint8Array(e.target!.result as ArrayBuffer);
-      const wb = XLSX.read(data, { type: 'array' });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const rows: (string | number | null)[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null });
-
-      let headerIdx = -1;
-      for (let i = 0; i < Math.min(rows.length, 20); i++) {
-        const r = rows[i].map(c => String(c || '').toLowerCase().trim());
-        if (r.some(c => c.includes('nr')) && r.some(c => c.includes('navn') || c.includes('name'))) { headerIdx = i; break; }
-      }
-      if (headerIdx === -1) { setKontoPlanStatus({ type: 'error', msg: 'Kunne ikke finde header-række (skal indeholde Nr og Navn)' }); return; }
-
-      const headers = rows[headerIdx].map(h => String(h || '').toLowerCase().trim());
-      const cNr = headers.findIndex(h => h === 'nr' || h === 'nr.');
-      const cNavn = headers.findIndex(h => h.includes('navn') || h.includes('name'));
-      const cType = headers.findIndex(h => h === 'type');
-      const cSumfra = headers.findIndex(h => h.includes('sumfra') || h.includes('sum fra'));
-
-      console.log('[KontoPlan] Headers:', { headers, cNr, cNavn, cType, cSumfra });
-
-      if (cNr === -1 || cNavn === -1) { setKontoPlanStatus({ type: 'error', msg: 'Mangler kolonnerne Nr og/eller Navn' }); return; }
-
-      const cMoms = headers.findIndex(h => h === 'moms');
-
-      const plRows: PLRow[] = [];
-      const previewMeta: { origType: number; moms: string; sumfra: string }[] = [];
-      let currentGrp = 'default';
-      let grpCounter = 0;
-      const totalIds: string[] = [];
-
-      for (let i = headerIdx + 1; i < rows.length; i++) {
-        const r = rows[i];
-        if (!r || r.every(c => c == null || String(c).trim() === '')) continue;
-
-        const nr = Number(r[cNr]) || 0;
-        const navn = String(r[cNavn] || '').trim();
-        const type = cType >= 0 ? Number(r[cType]) || 0 : 1;
-        const moms = cMoms >= 0 ? String(r[cMoms] || '').trim() : '';
-        const sumfra = cSumfra >= 0 ? String(r[cSumfra] || '').trim() : '';
-
-        if (!navn && !nr) continue;
-        
-
-        const addMeta = () => previewMeta.push({ origType: type, moms, sumfra });
-
-        if (type === 4) {
-          currentGrp = `grp${++grpCounter}`;
-          plRows.push({ t: 'sec', lbl: navn });
-          addMeta();
-        } else if (type === 5) {
-          currentGrp = `grp${++grpCounter}`;
-          plRows.push({ t: 'sp' });
-          previewMeta.push({ origType: type, moms: '', sumfra: '' });
-          plRows.push({ t: 'sec', lbl: navn });
-          addMeta();
-        } else if (type === 1 || (type === 0 && nr > 0)) {
-          plRows.push({ t: 'acct', nr, lbl: navn, grp: currentGrp, moms: moms || null });
-          addMeta();
-        } else if (type === 2) {
-          plRows.push({ t: 'bal', nr, lbl: navn, grp: currentGrp, moms: moms || null });
-          addMeta();
-        } else if (type === 3) {
-          const id = `t${nr}`;
-          totalIds.push(id);
-          const sumfraNum = Number(sumfra);
-          const formula = sumfraNum > 0 ? `range:${sumfraNum}-${nr}` : `grp:${currentGrp}`;
-          plRows.push({ t: 'total', nr, lbl: navn, id, sum: formula });
-          addMeta();
-        } else if (type === 6) {
-          const id = `t${nr}`;
-          totalIds.push(id);
-          const sumfraNum = Number(sumfra);
-          const formula = sumfraNum > 0 
-            ? `range:${sumfraNum}-${nr}` 
-            : `grp:${currentGrp}`;
-          plRows.push({ t: 'total', nr, lbl: navn, id, sum: formula });
-          addMeta();
-        }
-      }
-
-      if (plRows.length > 0 && !plRows.some(r => r.t === 'final')) {
-        // Find the last cumulative total (highest nr) to use as the final result
-        const allTotals = plRows.filter(r => r.t === 'total' && r.nr);
-        if (allTotals.length > 0) {
-          const lastTotal = allTotals[allTotals.length - 1];
-          plRows.push({ t: 'final', lbl: 'PERIODENS RESULTAT', id: 'res', sum: `id:${lastTotal.id}` });
-        }
-      }
-
-      if (plRows.filter(r => r.t === 'acct' || r.t === 'bal').length === 0) {
-        setKontoPlanStatus({ type: 'error', msg: 'Ingen konti (type 1 eller 2) fundet i filen' });
-        return;
-      }
-
-      setKontoPlanPreview(plRows);
-      setKontoPlanMeta(previewMeta);
-      setKontoPlanStatus(null);
-    };
-    reader.readAsArrayBuffer(file);
-  }, []);
-
-  const handleKontoPlanDrop = useCallback((e: React.DragEvent) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) parseKontoPlan(f); }, [parseKontoPlan]);
-
-  const doImportKontoPlan = () => {
-    if (!kontoPlanPreview) return;
-    setCustomPL(kontoPlanPreview);
-    setKontoPlanStatus({ type: 'success', msg: `✓ Kontoplan importeret med ${kontoPlanPreview.filter(r => r.t === 'acct' || r.t === 'bal').length} konti` });
-    setKontoPlanPreview(null);
-  };
-
   return (
     <div className="space-y-6">
       <EconomicSyncCard activePL={activePL} liquidityConfig={liquidityConfig} setLiquidityConfig={setLiquidityConfig} />
 
-      <Collapsible defaultOpen={false}>
-      <Card>
-        <CollapsibleTrigger asChild>
-          <CardHeader className="pb-2 cursor-pointer hover:bg-muted/50 transition-colors">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2"><BookOpen className="h-4 w-4" />Kontoplan</CardTitle>
-          </CardHeader>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-        <CardContent className="space-y-4">
-          <p className="text-sm text-muted-foreground">Importér kontoplan fra Excel. Format: Nr, Navn, Type (1=Drift, 2=Balance, 3=SumFra, 4=Overskrift, 5=Overskrift Start, 6=SumInterval), Sumfra.</p>
-
-          {customPL && (
-            <div className="flex items-center justify-between rounded-lg border border-[hsl(var(--budget-positive))]/30 bg-[hsl(var(--budget-positive))]/5 p-3">
-              <div className="text-sm">
-                <span className="font-medium">Brugerdefineret kontoplan aktiv</span>
-                <span className="text-muted-foreground ml-2">({customPL.filter(r => r.t === 'acct' || r.t === 'bal').length} konti)</span>
-              </div>
-              <Button variant="outline" size="sm" onClick={() => setConfirmAction('reset_pl')}>
-                <RotateCcw className="h-3.5 w-3.5 mr-1" />Nulstil
-              </Button>
-            </div>
-          )}
-
-          <div onDrop={handleKontoPlanDrop} onDragOver={e => e.preventDefault()} onClick={() => kontoPlanRef.current?.click()}
-            className="border-2 border-dashed border-primary/30 rounded-xl p-6 text-center cursor-pointer hover:bg-secondary transition-colors bg-secondary/30">
-            <BookOpen className="h-8 w-8 mx-auto text-primary/50 mb-2" />
-            <p className="font-medium text-sm">Træk kontoplan-fil hertil eller klik for at vælge</p>
-            <p className="text-xs text-muted-foreground mt-1">.xlsx eller .xls</p>
-            <input ref={kontoPlanRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={e => e.target.files?.[0] && parseKontoPlan(e.target.files[0])} />
-          </div>
-
-          {kontoPlanStatus && (
-            <div className={`flex items-center gap-2 rounded-lg p-3 text-sm ${kontoPlanStatus.type === 'success' ? 'bg-[hsl(var(--budget-positive))]/10 text-[hsl(var(--budget-positive))]' : 'bg-destructive/10 text-destructive'}`}>
-              {kontoPlanStatus.type === 'success' ? <Check className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
-              {kontoPlanStatus.msg}
-            </div>
-          )}
-
-          {kontoPlanPreview && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <p className="text-sm font-semibold">
-                  Forhåndsvisning ({kontoPlanPreview.filter(r => r.t === 'acct' || r.t === 'bal').length} konti, {kontoPlanPreview.filter(r => r.t === 'total' || r.t === 'res').length} summer)
-                </p>
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => { setKontoPlanPreview(null); setKontoPlanStatus(null); }}>Annuller</Button>
-                  <Button size="sm" onClick={doImportKontoPlan}>Importér kontoplan</Button>
-                </div>
-              </div>
-              <div className="overflow-auto max-h-60 rounded-lg border">
-                <table className="w-full text-sm">
-                  <thead className="sticky top-0 bg-card">
-                    <tr className="border-b text-xs text-muted-foreground">
-                      <th className="px-3 py-2 text-right">Nr.</th>
-                      <th className="px-3 py-2 text-left">Navn</th>
-                      <th className="px-3 py-2 text-center">Type</th>
-                      <th className="px-3 py-2 text-left">Moms</th>
-                      <th className="px-3 py-2 text-left">Sumfra</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {kontoPlanPreview.map((row, i) => {
-                      const meta = kontoPlanMeta[i];
-                      const typeLabels: Record<number, string> = { 1: 'Drift', 3: 'SumFra', 4: 'Overskrift', 5: 'Overskr. Start', 6: 'SumInterval' };
-                      return (
-                        <tr key={i} className={`border-b border-border/30 ${row.t === 'sec' ? 'bg-secondary/50 font-semibold' : row.t === 'total' || row.t === 'res' || row.t === 'final' ? 'bg-primary/5 font-medium' : row.t === 'sp' ? 'h-2' : ''}`}>
-                          {row.t === 'sp' ? <td colSpan={5} /> : (
-                            <>
-                              <td className="px-3 py-1 text-xs tabular-nums text-right">{row.nr || ''}</td>
-                              <td className="px-3 py-1 text-xs">{row.lbl || ''}</td>
-                              <td className="px-3 py-1 text-xs text-center text-muted-foreground">{meta ? `${meta.origType} (${typeLabels[meta.origType] || ''})` : ''}</td>
-                              <td className="px-3 py-1 text-xs text-muted-foreground">{meta?.moms || ''}</td>
-                              <td className="px-3 py-1 text-xs text-muted-foreground">{meta?.sumfra || ''}</td>
-                            </>
-                          )}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </CardContent>
-        </CollapsibleContent>
-      </Card>
-      </Collapsible>
-
-      <Collapsible defaultOpen={false}>
-      <Card>
-        <CollapsibleTrigger asChild>
-        <CardHeader className="pb-2 cursor-pointer hover:bg-muted/50 transition-colors">
-          <CardTitle className="text-sm font-semibold flex items-center gap-2"><Upload className="h-4 w-4" />Importér kassekladde <ChevronDown className="h-3.5 w-3.5 ml-auto text-muted-foreground" /></CardTitle>
-        </CardHeader>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-        <CardContent className="space-y-4">
-          <p className="text-sm text-muted-foreground">Eksportér kassekladden fra dit regnskabsprogram som Excel eller CSV. Format: Type, Dato, Bilag, Faktura, Tekst, Beløb, Konto, Moms, Modkonto.</p>
-          <div onDrop={handleDrop} onDragOver={e => e.preventDefault()} onClick={() => fileRef.current?.click()}
-            className="border-2 border-dashed border-primary/30 rounded-xl p-8 text-center cursor-pointer hover:bg-secondary transition-colors bg-secondary/30">
-            <FileSpreadsheet className="h-10 w-10 mx-auto text-primary/50 mb-3" />
-            <p className="font-medium text-sm">Træk fil hertil eller klik for at vælge</p>
-            <p className="text-xs text-muted-foreground mt-1">Understøtter .xlsx, .xls og .csv</p>
-            <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={e => e.target.files?.[0] && parseFile(e.target.files[0])} />
-          </div>
-
-          {status && (
-            <div className={`flex items-center gap-2 rounded-lg p-3 text-sm ${status.type === 'success' ? 'bg-[hsl(var(--budget-positive))]/10 text-[hsl(var(--budget-positive))]' : 'bg-destructive/10 text-destructive'}`}>
-              {status.type === 'success' ? <Check className="h-4 w-4" /> : <AlertCircle className="h-4 w-4" />}
-              {status.msg}
-            </div>
-          )}
-
-          {preview && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-semibold">Forhåndsvisning ({preview.length} rækker)</p>
-                  <p className="text-xs text-muted-foreground">
-                    {newRows.length} nye{updatedRows.length > 0 && <span className="text-[hsl(var(--budget-positive))]"> · {updatedRows.length} opdaterede</span>}{dupRows.length > 0 && <span className="text-destructive/70"> · {dupRows.length} uændrede</span>}
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => { setPreview(null); setStatus(null); }}>Annuller</Button>
-                  <Button size="sm" onClick={doImport} disabled={newRows.length === 0 && updatedRows.length === 0}>Importér {newRows.length + updatedRows.length} posteringer</Button>
-                </div>
-              </div>
-              <div className="overflow-auto max-h-80 rounded-lg border">
-                <table className="w-full text-sm">
-                  <thead className="sticky top-0 bg-card">
-                    <tr className="border-b text-xs text-muted-foreground">
-                      <th className="px-3 py-2 text-left">Type</th>
-                      <th className="px-3 py-2 text-left">Dato</th>
-                      <th className="px-3 py-2 text-left">Bilag</th>
-                      <th className="px-3 py-2 text-left">Faktura</th>
-                      <th className="px-3 py-2 text-left">Tekst</th>
-                      <th className="px-3 py-2 text-right">Beløb</th>
-                      <th className="px-3 py-2 text-right">Konto</th>
-                      <th className="px-3 py-2 text-center">Moms</th>
-                      <th className="px-3 py-2 text-right">Modkonto</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {preview.slice(0, 50).map((t, i) => {
-                      const key = txnKey(t);
-                      const existing = existingMap.get(key);
-                      const isDup = !!existing && existing.tekst === t.tekst && existing.faktura === t.faktura && existing.moms === t.moms && existing.modkonto === t.modkonto;
-                      const isUpdated = !!existing && !isDup;
-                      return (
-                        <tr key={i} className={`border-b border-border/30 ${isDup ? 'opacity-40 line-through' : isUpdated ? 'bg-[hsl(var(--budget-positive))]/10' : ''}`}>
-                          <td className="px-3 py-1.5 text-xs text-muted-foreground">{t.type}</td>
-                          <td className="px-3 py-1.5 text-xs">{t.dato}</td>
-                          <td className="px-3 py-1.5 text-xs">{t.bilag}</td>
-                          <td className="px-3 py-1.5 text-xs">{t.faktura || '–'}</td>
-                          <td className="px-3 py-1.5 text-xs truncate max-w-[200px]">{t.tekst}</td>
-                          <td className={`px-3 py-1.5 text-right tabular-nums text-xs ${t.belob < 0 ? 'text-[hsl(var(--budget-positive))]' : ''}`}>{fmtDec(t.belob)}</td>
-                          <td className="px-3 py-1.5 text-right tabular-nums text-xs">{t.konto}</td>
-                          <td className="px-3 py-1.5 text-center text-xs text-muted-foreground">{t.moms || '–'}</td>
-                          <td className="px-3 py-1.5 text-right tabular-nums text-xs">{t.modkonto || '–'}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-        </CardContent>
-        </CollapsibleContent>
-      </Card>
-      </Collapsible>
-
       <Card>
         <CardHeader className="pb-2 flex flex-row items-center justify-between">
-          <CardTitle className="text-sm font-semibold">📊 Kassekladde ({filteredTxns.length}{filteredTxns.length !== txns.length ? ` af ${txns.length}` : ''} posteringer)</CardTitle>
+          <CardTitle className="text-sm font-semibold">Posteringer ({filteredTxns.length}{filteredTxns.length !== txns.length ? ` af ${txns.length}` : ''})</CardTitle>
           {txns.length > 0 && (
-            <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => setConfirmAction('clear_txns')}>
+            <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => setConfirmClearTxns(true)}>
               <Trash2 className="h-3.5 w-3.5 mr-1" />Ryd alt
             </Button>
           )}
         </CardHeader>
         <CardContent>
           {txns.length === 0 ? (
-            <p className="text-sm text-muted-foreground py-8 text-center">Ingen posteringer. Importér en kassekladde for at komme i gang.</p>
+            <p className="text-sm text-muted-foreground py-8 text-center">Ingen posteringer endnu. Tryk "Hent fra e-conomic nu" for at hente dem.</p>
           ) : (
             <div className="space-y-3">
               {/* Filters */}
@@ -674,32 +263,27 @@ export default function ImportTab({ txns, setTxns, customPL, setCustomPL, liquid
         </CardContent>
       </Card>
 
-      <AlertDialog open={confirmAction !== null} onOpenChange={open => { if (!open) setConfirmAction(null); }}>
+      <AlertDialog open={confirmClearTxns} onOpenChange={setConfirmClearTxns}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <div className="flex items-center gap-2 mb-1">
               <img src={logoImg} alt="FraimeWorks" className="h-5 w-auto" />
-              <span className="text-xs font-medium text-muted-foreground">FraimeWorks · Kassekladde</span>
+              <span className="text-xs font-medium text-muted-foreground">FraimeWorks · Posteringer</span>
             </div>
-            <AlertDialogTitle>
-              {confirmAction === 'reset_pl' ? 'Nulstil kontoplan?' : `Slet alle ${txns.length} posteringer?`}
-            </AlertDialogTitle>
+            <AlertDialogTitle>Slet alle {txns.length} posteringer?</AlertDialogTitle>
             <AlertDialogDescription>
-              {confirmAction === 'reset_pl'
-                ? 'Din brugerdefinerede kontoplan fjernes, og standard-kontoplanen gendannes.'
-                : `Alle ${txns.length} posteringer i kassekladden slettes permanent.`}
+              Alle {txns.length} posteringer slettes permanent.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Annuller</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
-                if (confirmAction === 'reset_pl') setCustomPL(null);
-                else if (confirmAction === 'clear_txns') setTxns([]);
-                setConfirmAction(null);
+                setTxns([]);
+                setConfirmClearTxns(false);
               }}
             >
-              {confirmAction === 'reset_pl' ? 'Nulstil' : 'Slet alle'}
+              Slet alle
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

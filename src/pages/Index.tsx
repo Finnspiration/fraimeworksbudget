@@ -124,7 +124,7 @@ export default function Index() {
             <TabsTrigger value="pipeline" className="gap-1.5"><Target className="h-3.5 w-3.5" />Pipeline</TabsTrigger>
             <TabsTrigger value="udgifter" className="gap-1.5"><CalendarClock className="h-3.5 w-3.5" />Fremtidige udgifter</TabsTrigger>
             <TabsTrigger value="skat" className="gap-1.5"><Receipt className="h-3.5 w-3.5" />Skat & Moms</TabsTrigger>
-            <TabsTrigger value="import" className="gap-1.5"><FileSpreadsheet className="h-3.5 w-3.5" />Kassekladde</TabsTrigger>
+            <TabsTrigger value="import" className="gap-1.5"><FileSpreadsheet className="h-3.5 w-3.5" />Posteringer</TabsTrigger>
           </TabsList>
 
           <TabsContent value="overblik">
@@ -156,15 +156,8 @@ export default function Index() {
             <FutureExpensesTab activePL={state.activePL} txns={state.txns} matchAgainstTransactions={matchAgainstTransactions} />
           </TabsContent>
           <TabsContent value="import">
-            <ImportTab txns={state.txns} setTxns={state.setTxns} customPL={state.customPL} setCustomPL={state.setCustomPL}
-              liquidityConfig={state.liquidityConfig} setLiquidityConfig={state.setLiquidityConfig}
-              onImportComplete={async (allTxns) => {
-                const count = await matchAgainstTransactions(allTxns);
-                if (count > 0) {
-                  const { toast } = await import('sonner');
-                  toast.success(`✓ ${count} fremtidige udgifter blev matchet`);
-                }
-              }} />
+            <ImportTab txns={state.txns} setTxns={state.setTxns} customPL={state.customPL}
+              liquidityConfig={state.liquidityConfig} setLiquidityConfig={state.setLiquidityConfig} />
           </TabsContent>
         </Tabs>
       </main>
