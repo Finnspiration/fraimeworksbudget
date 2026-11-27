@@ -231,6 +231,113 @@ export type Database = {
         }
         Relationships: []
       }
+      economic_staging: {
+        Row: {
+          belob: number
+          bilag: string | null
+          dato: string | null
+          entry_id: number
+          faktura: string | null
+          konto: number
+          modkonto: number | null
+          moms: string | null
+          run_id: string
+          tekst: string | null
+          type: string | null
+        }
+        Insert: {
+          belob?: number
+          bilag?: string | null
+          dato?: string | null
+          entry_id: number
+          faktura?: string | null
+          konto: number
+          modkonto?: number | null
+          moms?: string | null
+          run_id: string
+          tekst?: string | null
+          type?: string | null
+        }
+        Update: {
+          belob?: number
+          bilag?: string | null
+          dato?: string | null
+          entry_id?: number
+          faktura?: string | null
+          konto?: number
+          modkonto?: number | null
+          moms?: string | null
+          run_id?: string
+          tekst?: string | null
+          type?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "economic_staging_run_id_fkey"
+            columns: ["run_id"]
+            isOneToOne: false
+            referencedRelation: "economic_sync_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      economic_sync_runs: {
+        Row: {
+          added: number
+          applied_at: string | null
+          comparison: Json | null
+          deleted: number
+          error: string | null
+          fetched: number
+          finished_at: string | null
+          id: string
+          links: Json | null
+          mode: string
+          new_primo: number | null
+          prev_primo: number | null
+          started_at: string
+          status: string
+          undone_at: string | null
+          updated: number
+        }
+        Insert: {
+          added?: number
+          applied_at?: string | null
+          comparison?: Json | null
+          deleted?: number
+          error?: string | null
+          fetched?: number
+          finished_at?: string | null
+          id?: string
+          links?: Json | null
+          mode: string
+          new_primo?: number | null
+          prev_primo?: number | null
+          started_at?: string
+          status?: string
+          undone_at?: string | null
+          updated?: number
+        }
+        Update: {
+          added?: number
+          applied_at?: string | null
+          comparison?: Json | null
+          deleted?: number
+          error?: string | null
+          fetched?: number
+          finished_at?: string | null
+          id?: string
+          links?: Json | null
+          mode?: string
+          new_primo?: number | null
+          prev_primo?: number | null
+          started_at?: string
+          status?: string
+          undone_at?: string | null
+          updated?: number
+        }
+        Relationships: []
+      }
       future_expenses: {
         Row: {
           belob: number
@@ -273,6 +380,27 @@ export type Database = {
           modkonto?: number | null
           moms?: string | null
           tekst?: string | null
+        }
+        Relationships: []
+      }
+      future_expenses_backup: {
+        Row: {
+          id: string
+          matched: boolean
+          matched_txn_id: number | null
+          run_id: string | null
+        }
+        Insert: {
+          id: string
+          matched: boolean
+          matched_txn_id?: number | null
+          run_id?: string | null
+        }
+        Update: {
+          id?: string
+          matched?: boolean
+          matched_txn_id?: number | null
+          run_id?: string | null
         }
         Relationships: []
       }
@@ -448,11 +576,14 @@ export type Database = {
           bilag: string | null
           customer_id: string | null
           dato: string | null
+          economic_entry_id: number | null
           faktura: string | null
           id: number
           konto: number
           modkonto: number | null
           moms: string | null
+          source: string
+          synced_at: string | null
           tekst: string | null
           type: string | null
         }
@@ -461,11 +592,14 @@ export type Database = {
           bilag?: string | null
           customer_id?: string | null
           dato?: string | null
+          economic_entry_id?: number | null
           faktura?: string | null
           id?: number
           konto: number
           modkonto?: number | null
           moms?: string | null
+          source?: string
+          synced_at?: string | null
           tekst?: string | null
           type?: string | null
         }
@@ -474,11 +608,14 @@ export type Database = {
           bilag?: string | null
           customer_id?: string | null
           dato?: string | null
+          economic_entry_id?: number | null
           faktura?: string | null
           id?: number
           konto?: number
           modkonto?: number | null
           moms?: string | null
+          source?: string
+          synced_at?: string | null
           tekst?: string | null
           type?: string | null
         }
@@ -491,6 +628,54 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      transactions_backup_excel: {
+        Row: {
+          backed_up_at: string
+          belob: number
+          bilag: string | null
+          customer_id: string | null
+          dato: string | null
+          faktura: string | null
+          id: number
+          konto: number
+          modkonto: number | null
+          moms: string | null
+          run_id: string | null
+          tekst: string | null
+          type: string | null
+        }
+        Insert: {
+          backed_up_at?: string
+          belob?: number
+          bilag?: string | null
+          customer_id?: string | null
+          dato?: string | null
+          faktura?: string | null
+          id: number
+          konto: number
+          modkonto?: number | null
+          moms?: string | null
+          run_id?: string | null
+          tekst?: string | null
+          type?: string | null
+        }
+        Update: {
+          backed_up_at?: string
+          belob?: number
+          bilag?: string | null
+          customer_id?: string | null
+          dato?: string | null
+          faktura?: string | null
+          id?: number
+          konto?: number
+          modkonto?: number | null
+          moms?: string | null
+          run_id?: string | null
+          tekst?: string | null
+          type?: string | null
+        }
+        Relationships: []
       }
       user_roles: {
         Row: {
@@ -543,6 +728,22 @@ export type Database = {
           magic_token: string
           name: string
         }[]
+      }
+      economic_apply_replace: { Args: { _run: string }; Returns: Json }
+      economic_compare: { Args: { _run: string }; Returns: Json }
+      economic_link_map: {
+        Args: { _run: string }
+        Returns: {
+          entry_id: number
+          method: string
+          old_id: number
+        }[]
+      }
+      economic_links_report: { Args: { _run: string }; Returns: Json }
+      economic_undo: { Args: never; Returns: Json }
+      economic_upsert_from_staging: {
+        Args: { _run: string; _years_from: string }
+        Returns: Json
       }
       get_profile_full: {
         Args: { _user_id: string }

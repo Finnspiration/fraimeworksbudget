@@ -14,6 +14,7 @@ import { PL } from '@/data/budget-constants';
 import { Upload, Trash2, FileSpreadsheet, Check, AlertCircle, ArrowUpDown, ArrowUp, ArrowDown, Search, BookOpen, RotateCcw, ChevronsUpDown, ChevronDown, ChevronRight } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useQueryClient } from '@tanstack/react-query';
+import EconomicSyncCard from '@/components/budget/EconomicSyncCard';
 
 interface Props {
   txns: Transaction[];
@@ -323,6 +324,8 @@ export default function ImportTab({ txns, setTxns, customPL, setCustomPL, onImpo
 
   return (
     <div className="space-y-6">
+      <EconomicSyncCard activePL={activePL} />
+
       <Collapsible defaultOpen={false}>
       <Card>
         <CollapsibleTrigger asChild>

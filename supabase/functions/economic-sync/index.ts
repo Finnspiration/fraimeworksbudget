@@ -1,0 +1,213 @@
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { z } from 'npm:zod@3';
+import { authenticateCronRequest } from '../_shared/cron-auth.ts';
+import { mapEconomicEntries, isCopenhagenTwoAM, type EconomicEntry } from './mapper.ts';
+
+const API = 'https://restapi.e-conomic.com';
+const BodySchema = z.object({
+  mode: z.enum(['dry_run', 'apply', 'sync', 'undo', 'accounts']),
+  run_id: z.string().uuid().optional(),
+  cron: z.boolean().optional(),
+});
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+
+async function ecoFetch(url: string, headers: Record<string, string>, attempt = 0): Promise<any> {
+  const res = await fetch(url, { headers });
+  if ((res.status === 429 || res.status >= 500) && attempt < 5) {
+    const ra = Number(res.headers.get('Retry-After') || 0);
+    const wait = ra > 0 ? ra * 1000 : Math.min(16000, 500 * 2 ** attempt);
+    await new Promise(r => setTimeout(r, wait));
+    return ecoFetch(url, headers, attempt + 1);
+  }
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '');
+    throw new Error(`e-conomic ${res.status}: ${txt.slice(0, 200)}`);
+  }
+  return res.json();
+}
+
+async function ecoPaginate<T>(path: string, headers: Record<string, string>): Promise<T[]> {
+  const items: T[] = [];
+  let url: string | null = `${API}${path}${path.includes('?') ? '&' : '?'}pagesize=1000`;
+  while (url) {
+    const page = await ecoFetch(url, headers);
+    if (Array.isArray(page.collection)) items.push(...page.collection);
+    url = page.pagination?.nextPage ?? null;
+  }
+  return items;
+}
+
+async function fetchYearsFrom2026(headers: Record<string, string>) {
+  const years = await ecoPaginate<{ year: string; fromDate: string }>('/accounting-years', headers);
+  return years.filter(y => (y.fromDate || y.year) >= '2026').map(y => y.year).sort();
+}
+
+async function fetchPrimoFromEconomic(
+  headers: Record<string, string>,
+  bankAccounts: number[],
+): Promise<number | null> {
+  if (!bankAccounts.length) return null;
+  let total = 0;
+  let found = false;
+  for (const nr of bankAccounts) {
+    try {
+      const data = await ecoFetch(`${API}/accounts/${nr}/accounting-years/2026/totals`, headers);
+      const opening = Number(data?.openingBalance ?? data?.balanceBroughtForward);
+      if (Number.isFinite(opening)) { total += opening; found = true; }
+    } catch { /* account may not have 2026 totals */ }
+  }
+  return found ? Math.round(total * 100) / 100 : null;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+
+  const parsed = BodySchema.safeParse(await req.json().catch(() => ({})));
+  if (!parsed.success) return json({ error: parsed.error.flatten().fieldErrors }, 400);
+  const { mode, run_id, cron } = parsed.data;
+
+  const supaUrl = Deno.env.get('SUPABASE_URL')!;
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+  const admin = createClient(supaUrl, serviceKey);
+
+  // Auth: cron secret for nightly sync, otherwise JWT + is_approved
+  if (cron) {
+    const denied = authenticateCronRequest(req);
+    if (denied) return new Response(denied.body, { status: denied.status, headers: corsHeaders });
+    if (!isCopenhagenTwoAM(new Date())) return json({ skipped: true, reason: 'Not 02:xx Copenhagen time' });
+  } else {
+    const authHeader = req.headers.get('Authorization');
+    if (!authHeader?.startsWith('Bearer ')) return json({ error: 'Unauthorized' }, 401);
+    const userClient = createClient(supaUrl, anonKey, { global: { headers: { Authorization: authHeader } } });
+    const { data, error } = await userClient.auth.getClaims(authHeader.replace('Bearer ', ''));
+    const uid = data?.claims?.sub;
+    if (error || !uid) return json({ error: 'Unauthorized' }, 401);
+    const { data: ok } = await admin.rpc('is_approved', { _user_id: uid });
+    if (!ok) return json({ error: 'Forbidden' }, 403);
+  }
+
+  try {
+    if (mode === 'undo') {
+      const { data: lastRun } = await admin.from('economic_sync_runs')
+        .select('id, prev_primo').not('applied_at', 'is', null).is('undone_at', null)
+        .order('applied_at', { ascending: false }).limit(1).maybeSingle();
+      const { data, error } = await admin.rpc('economic_undo');
+      if (error) return json({ error: error.message }, 400);
+      if (lastRun?.prev_primo != null) {
+        const { data: cfgRow } = await admin.from('settings').select('value').eq('key', 'liquidity_config').maybeSingle();
+        const cfg = (cfgRow?.value as Record<string, unknown>) || {};
+        await admin.from('settings').upsert({ key: 'liquidity_config', value: { ...cfg, primoSaldo: Number(lastRun.prev_primo) } }, { onConflict: 'key' });
+      }
+      return json({ ok: true, ...data, restoredPrimo: lastRun?.prev_primo ?? null });
+    }
+
+    if (mode === 'apply') {
+      if (!run_id) return json({ error: 'run_id required' }, 400);
+      const { data: runRow } = await admin.from('economic_sync_runs').select('new_primo').eq('id', run_id).maybeSingle();
+      const { data, error } = await admin.rpc('economic_apply_replace', { _run: run_id });
+      if (error) return json({ error: error.message }, 400);
+      if (runRow?.new_primo != null) {
+        const { data: cfgRow } = await admin.from('settings').select('value').eq('key', 'liquidity_config').maybeSingle();
+        const cfg = (cfgRow?.value as Record<string, unknown>) || {};
+        await admin.from('settings').upsert({ key: 'liquidity_config', value: { ...cfg, primoSaldo: Number(runRow.new_primo) } }, { onConflict: 'key' });
+      }
+      return json({ ok: true, ...data });
+    }
+
+    const appSecret = Deno.env.get('ECONOMIC_APP_SECRET_TOKEN');
+    const grantToken = Deno.env.get('ECONOMIC_AGREEMENT_GRANT_TOKEN');
+    if (!appSecret || !grantToken) {
+      return json({ error: 'e-conomic tokens mangler i Project Settings → Secrets (ECONOMIC_APP_SECRET_TOKEN og ECONOMIC_AGREEMENT_GRANT_TOKEN).' }, 400);
+    }
+    const ecoHeaders = {
+      'X-AppSecretToken': appSecret,
+      'X-AgreementGrantToken': grantToken,
+      'Content-Type': 'application/json',
+    };
+
+    if (mode === 'accounts') {
+      const accounts = await ecoPaginate<{ accountNumber: number; name: string; accountType?: string; vatAccount?: { vatCode?: string } }>('/accounts', ecoHeaders);
+      return json({
+        accounts: accounts.map(a => ({
+          nr: a.accountNumber, name: a.name, type: a.accountType ?? '', moms: a.vatAccount?.vatCode ?? '',
+        })),
+      });
+    }
+
+    // dry_run or sync
+    const { data: run, error: runErr } = await admin.from('economic_sync_runs')
+      .insert({ mode: cron ? 'nightly' : mode, status: 'running' }).select('id').single();
+    if (runErr) throw runErr;
+    const runId = run.id as string;
+
+    try {
+      const years = await fetchYearsFrom2026(ecoHeaders);
+      const allEntries: EconomicEntry[] = [];
+      for (const y of years) {
+        const list = await ecoPaginate<EconomicEntry>(`/accounting-years/${encodeURIComponent(y)}/entries`, ecoHeaders);
+        allEntries.push(...list);
+      }
+      const mapped = mapEconomicEntries(allEntries).filter(r => r.dato >= '2026-01-01');
+
+      for (let i = 0; i < mapped.length; i += 200) {
+        const batch = mapped.slice(i, i + 200).map(r => ({ run_id: runId, ...r }));
+        const { error } = await admin.from('economic_staging').insert(batch);
+        if (error) throw error;
+      }
+
+      // Opening balance for configured bank/driftskonto accounts (if any)
+      const { data: cfgRow } = await admin.from('settings').select('value').eq('key', 'liquidity_config').maybeSingle();
+      const cfg = (cfgRow?.value as Record<string, any>) || {};
+      const prevPrimo = Number(cfg.primoSaldo ?? 0);
+      const bankAccounts: number[] = Array.isArray(cfg.driftskontoKonti) ? cfg.driftskontoKonti : [];
+      const newPrimo = await fetchPrimoFromEconomic(ecoHeaders, bankAccounts);
+
+      if (mode === 'dry_run') {
+        const [{ data: comparison }, { data: links }] = await Promise.all([
+          admin.rpc('economic_compare', { _run: runId }),
+          admin.rpc('economic_links_report', { _run: runId }),
+        ]);
+        await admin.from('economic_sync_runs').update({
+          status: 'ok', finished_at: new Date().toISOString(),
+          fetched: mapped.length, prev_primo: prevPrimo, new_primo: newPrimo,
+          comparison, links,
+        }).eq('id', runId);
+        return json({ run_id: runId, fetched: mapped.length, prevPrimo, newPrimo, comparison, links });
+      }
+
+      // Live sync (button or nightly) — refuse if Excel rows have not been replaced yet
+      const { count: excelCount } = await admin.from('transactions')
+        .select('*', { count: 'exact', head: true }).eq('source', 'excel').gte('dato', '2026-01-01');
+      if ((excelCount ?? 0) > 0) {
+        await admin.from('economic_sync_runs').update({
+          status: 'skipped', finished_at: new Date().toISOString(),
+          error: 'Kør og godkend prøvekørslen først, før løbende synkronisering tager over.',
+        }).eq('id', runId);
+        return json({ error: 'Kør og godkend prøvekørslen først, før løbende synkronisering tager over.' }, 409);
+      }
+
+      const { data: res, error: upErr } = await admin.rpc('economic_upsert_from_staging', { _run: runId, _years_from: '2026-01-01' });
+      if (upErr) throw upErr;
+      if (newPrimo != null) {
+        await admin.from('settings').upsert({ key: 'liquidity_config', value: { ...cfg, primoSaldo: newPrimo } }, { onConflict: 'key' });
+      }
+      await admin.from('economic_sync_runs').update({
+        status: 'ok', finished_at: new Date().toISOString(), fetched: mapped.length,
+        added: res.added, updated: res.updated, deleted: res.deleted,
+        prev_primo: prevPrimo, new_primo: newPrimo,
+      }).eq('id', runId);
+      return json({ run_id: runId, fetched: mapped.length, ...res, prevPrimo, newPrimo });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      await admin.from('economic_sync_runs').update({ status: 'error', finished_at: new Date().toISOString(), error: msg }).eq('id', runId);
+      return json({ error: msg }, 500);
+    }
+  } catch (e) {
+    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+  }
+});
