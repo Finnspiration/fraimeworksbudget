@@ -4,6 +4,9 @@ import { isEconomicSource } from '@/lib/budget-utils';
 export type CostMethod = 'abonnement' | 'som2026' | 'fast' | 'pct_omsaetning' | 'fravalgt';
 export type BudgetScenario = 'forsigtig' | 'forventet' | 'ambitiøs';
 export type EntrySource = 'manuel' | 'driver' | 'opgave' | 'abonnement' | 'loen' | 'regel';
+export type DriverType = 'indgang' | 'intensiv' | 'program' | 'coaching';
+export type InvoicingPattern = 'start' | 'start_slut' | 'maanedlig';
+export type KnownJobSource = 'pipeline' | 'tilbud';
 
 export interface BudgetGuideSettings {
   newCountPct: Record<BudgetScenario, number>;
@@ -11,6 +14,7 @@ export interface BudgetGuideSettings {
   bufferKr: number;
   priceIncreasePct: number;
   seasonWeights: number[];
+  revenueTarget: number;
 }
 
 export const DEFAULT_BUDGET_SETTINGS: BudgetGuideSettings = {
@@ -18,7 +22,8 @@ export const DEFAULT_BUDGET_SETTINGS: BudgetGuideSettings = {
   sentOfferProb: { forsigtig: 30, forventet: 50, ambitiøs: 70 },
   bufferKr: 50000,
   priceIncreasePct: 0,
-  seasonWeights: [1, 1, 1, 1, 1, 1, 0.5, 1, 1, 1, 1, 0.5],
+  seasonWeights: [1, 1, 1, 1, 1, 1, 0.3, 1, 1, 1, 1, 0.5],
+  revenueTarget: 0,
 };
 
 export interface CostRule {
@@ -43,6 +48,55 @@ export interface SalaryRule {
   to_month: number;
 }
 
+export interface BudgetDriver {
+  id?: string;
+  year: number;
+  budget_id?: string | null;
+  type: DriverType;
+  count: number;
+  price: number;
+  invoicing: InvoicingPattern;
+  duration_months: number;
+  konto: number;
+  note?: string | null;
+}
+
+export interface KnownJobMonth {
+  m: number;
+  share: number;
+}
+
+export interface KnownJob {
+  id?: string;
+  year: number;
+  budget_id?: string | null;
+  source: KnownJobSource;
+  source_id: string;
+  title: string;
+  amount: number;
+  probability: number;
+  months: KnownJobMonth[];
+  included: boolean;
+  konto: number;
+}
+
+export interface DriverRevenueResult {
+  monthly: number[];
+  carryOver: number;
+  fullAmount: number;
+  adjustedCount: number;
+}
+
+export interface RevenuePlan {
+  totalByMonth: number[];
+  driverByKonto: Record<number, number[]>;
+  knownByKonto: Record<number, number[]>;
+  driverResults: Map<string, DriverRevenueResult>;
+  knownJobsTotal: number;
+  newEngagementsTotal: number;
+  carryOver: number;
+}
+
 export interface GuideEntry {
   konto: number;
   month_index: number;
@@ -64,6 +118,9 @@ export interface OneOffCandidate {
   tekst: string;
   belob: number;
 }
+
+const emptyMonths = () => new Array<number>(12).fill(0);
+const round2 = (value: number) => Number(value.toFixed(2));
 
 function getYear(dato?: string | null): number | null {
   if (!dato) return null;
@@ -122,12 +179,10 @@ export function proposeCostRules(params: {
 }): CostRule[] {
   const { year, plRows, txns, budget2026, futureExpenses } = params;
 
-  // 2026 actual revenue (accounts 1001–1099, e-conomic net credit is negative so negate)
   const revenue2026 = txns
     .filter(t => isEconomicSource(t.source) && getYear(t.dato) === 2026 && t.konto >= 1001 && t.konto <= 1099)
     .reduce((s, t) => s - Number(t.belob), 0);
 
-  // Group future_expenses by konto
   const feByKonto = new Map<number, FutureExpenseLite[]>();
   for (const fe of futureExpenses) {
     const list = feByKonto.get(fe.konto) || [];
@@ -139,7 +194,6 @@ export function proposeCostRules(params: {
   for (const row of plRows) {
     if (row.t !== 'acct' || row.nr == null) continue;
     const nr = row.nr;
-    // Exclude revenue 1001–1099 and salary 2210–2299
     if ((nr >= 1001 && nr <= 1099) || (nr >= 2210 && nr <= 2299)) continue;
 
     const postings = get2026EconomicPostings(txns, nr);
@@ -153,27 +207,24 @@ export function proposeCostRules(params: {
     const excluded_entry_ids = oneOffs.map(o => o.id);
     const feItems = feByKonto.get(nr) || [];
 
-    // 1) Abonnement if recurring items (>=2) exist in future_expenses
     if (feItems.length >= 2) {
-      const monthly = new Array(12).fill(0);
+      const monthly = emptyMonths();
       for (const item of feItems) {
         const m = getMonthIndex(item.dato);
         if (m == null) continue;
         const net = item.moms === 'I25' ? Math.abs(Number(item.belob)) / 1.25 : Math.abs(Number(item.belob));
-        monthly[m] = Number((monthly[m] + net).toFixed(2));
+        monthly[m] = round2(monthly[m] + net);
       }
       rules.push({ year, budget_id: null, konto: nr, method: 'abonnement', params: { monthly }, excluded_entry_ids });
       continue;
     }
 
-    // 2) pct_omsaetning for direct costs 1300–1399
     if (nr >= 1300 && nr <= 1399) {
-      const pct = revenue2026 > 0 ? Number(((Math.max(0, actual2026) / revenue2026) * 100).toFixed(2)) : 0;
+      const pct = revenue2026 > 0 ? round2((Math.max(0, actual2026) / revenue2026) * 100) : 0;
       rules.push({ year, budget_id: null, konto: nr, method: 'pct_omsaetning', params: { pct }, excluded_entry_ids });
       continue;
     }
 
-    // 3) som2026 for everything else
     rules.push({ year, budget_id: null, konto: nr, method: 'som2026', params: {}, excluded_entry_ids });
   }
 
@@ -201,14 +252,32 @@ export function proposeSalaries(year: number, txns: Transaction[]): SalaryRule[]
   });
 }
 
+/** The four shared engagement drivers used when a budget year is opened. */
+export function proposeDrivers(year: number): BudgetDriver[] {
+  const defaults: Array<Pick<BudgetDriver, 'type' | 'invoicing' | 'konto'>> = [
+    { type: 'indgang', invoicing: 'start', konto: 1010 },
+    { type: 'intensiv', invoicing: 'start_slut', konto: 1010 },
+    { type: 'program', invoicing: 'maanedlig', konto: 1010 },
+    { type: 'coaching', invoicing: 'maanedlig', konto: 1050 },
+  ];
+  return defaults.map(d => ({
+    ...d,
+    year,
+    budget_id: null,
+    count: 0,
+    price: 0,
+    duration_months: 1,
+  }));
+}
+
 /** Compute the 12-month positive cost amounts for a single cost rule. */
 export function computeCostRuleMonths(
   rule: CostRule,
   txns: Transaction[],
   priceIncreasePct: number,
-  revenueByMonth: number[] = new Array(12).fill(0)
+  revenueByMonth: number[] = emptyMonths()
 ): number[] {
-  if (rule.method === 'fravalgt') return new Array(12).fill(0);
+  if (rule.method === 'fravalgt') return emptyMonths();
   if (rule.method === 'abonnement' || rule.method === 'fast') {
     const arr = rule.params?.monthly || [];
     return Array.from({ length: 12 }, (_, i) => Math.abs(Number(arr[i] || 0)));
@@ -217,16 +286,129 @@ export function computeCostRuleMonths(
     const pct = Number(rule.params?.pct || 0) / 100;
     return Array.from({ length: 12 }, (_, i) => Math.abs((revenueByMonth[i] || 0) * pct));
   }
-  // som2026
   const postings = get2026EconomicPostings(txns, rule.konto);
   const avg = compute2026MonthlyAverage(postings, rule.excluded_entry_ids || []);
-  const monthly = Number((avg * (1 + priceIncreasePct / 100)).toFixed(2));
+  const monthly = round2(avg * (1 + priceIncreasePct / 100));
   return new Array(12).fill(monthly);
 }
 
 /**
- * Pure calculation: generate budget_entries from cost rules + salaries,
- * using negative sign convention for costs/salaries and preserving any overridden entries.
+ * Distribute fractional engagement starts proportionally to season weights. Fractional starts
+ * preserve the exact annual count for all scenario factors, including 70% and 130%.
+ */
+export function computeDriverRevenue(
+  driver: BudgetDriver,
+  scenarioPct: number,
+  seasonWeights: number[]
+): DriverRevenueResult {
+  const monthly = emptyMonths();
+  const count = Math.max(0, Number(driver.count) || 0);
+  const price = Math.max(0, Number(driver.price) || 0);
+  const adjustedCount = count * Math.max(0, Number(scenarioPct) || 0) / 100;
+  const fullAmount = adjustedCount * price;
+  const duration = Math.max(1, Math.round(Number(driver.duration_months) || 1));
+  const weights = Array.from({ length: 12 }, (_, i) => Math.max(0, Number(seasonWeights[i]) || 0));
+  const weightSum = weights.reduce((a, b) => a + b, 0);
+  const normalized = weightSum > 0 ? weights : new Array<number>(12).fill(1);
+  const normalizer = weightSum > 0 ? weightSum : 12;
+  let carryOver = 0;
+
+  const addAmount = (monthIndex: number, amount: number) => {
+    if (monthIndex >= 0 && monthIndex < 12) monthly[monthIndex] += amount;
+    else if (monthIndex >= 12) carryOver += amount;
+  };
+
+  for (let start = 0; start < 12; start++) {
+    const engagements = adjustedCount * normalized[start] / normalizer;
+    const engagementValue = engagements * price;
+    if (driver.invoicing === 'start') {
+      addAmount(start, engagementValue);
+    } else if (driver.invoicing === 'start_slut') {
+      addAmount(start, engagementValue / 2);
+      addAmount(start + duration - 1, engagementValue / 2);
+    } else {
+      const instalment = engagementValue / duration;
+      for (let offset = 0; offset < duration; offset++) addAmount(start + offset, instalment);
+    }
+  }
+
+  return { monthly, carryOver, fullAmount, adjustedCount };
+}
+
+/** Actual net revenue on 1001–1099, with e-conomic credit postings negated to positive amounts. */
+export function computeActualRevenueByMonth(txns: Transaction[], year = 2026): number[] {
+  const monthly = emptyMonths();
+  for (const t of txns) {
+    if (!isEconomicSource(t.source) || t.konto < 1001 || t.konto > 1099 || getYear(t.dato) !== year) continue;
+    const m = getMonthIndex(t.dato);
+    if (m != null) monthly[m] -= Number(t.belob);
+  }
+  return monthly;
+}
+
+/** Convert an actual monthly revenue distribution to average=1 seasonal weights. */
+export function seasonWeightsFromActual(actualByMonth: number[]): number[] {
+  const total = actualByMonth.reduce((s, v) => s + Math.max(0, v), 0);
+  if (total <= 0) return [...DEFAULT_BUDGET_SETTINGS.seasonWeights];
+  const average = total / 12;
+  return Array.from({ length: 12 }, (_, i) => Number((Math.max(0, actualByMonth[i] || 0) / average).toFixed(4)));
+}
+
+/** Compute known jobs and new engagements for one scenario before costs are applied. */
+export function computeRevenuePlan(params: {
+  drivers: BudgetDriver[];
+  knownJobs: KnownJob[];
+  scenario: BudgetScenario;
+  settings: BudgetGuideSettings;
+}): RevenuePlan {
+  const { drivers, knownJobs, scenario, settings } = params;
+  const totalByMonth = emptyMonths();
+  const driverByKonto: Record<number, number[]> = {};
+  const knownByKonto: Record<number, number[]> = {};
+  const driverResults = new Map<string, DriverRevenueResult>();
+  const scenarioPct = settings.newCountPct[scenario] ?? 100;
+  let carryOver = 0;
+
+  for (const driver of drivers) {
+    const result = computeDriverRevenue(driver, scenarioPct, settings.seasonWeights);
+    driverResults.set(driver.type, result);
+    carryOver += result.carryOver;
+    if (!driverByKonto[driver.konto]) driverByKonto[driver.konto] = emptyMonths();
+    result.monthly.forEach((value, m) => {
+      driverByKonto[driver.konto][m] += value;
+      totalByMonth[m] += value;
+    });
+  }
+
+  for (const job of knownJobs) {
+    if (!job.included) continue;
+    const expected = Math.max(0, Number(job.amount) || 0) * Math.max(0, Math.min(100, Number(job.probability) || 0)) / 100;
+    if (!knownByKonto[job.konto]) knownByKonto[job.konto] = emptyMonths();
+    for (const month of job.months) {
+      const m = Math.round(Number(month.m)) - 1;
+      const share = Math.max(0, Number(month.share) || 0);
+      if (m < 0 || m > 11) continue;
+      const value = expected * share;
+      knownByKonto[job.konto][m] += value;
+      totalByMonth[m] += value;
+    }
+  }
+
+  const sum = (arr: number[]) => arr.reduce((a, b) => a + b, 0);
+  return {
+    totalByMonth,
+    driverByKonto,
+    knownByKonto,
+    driverResults,
+    knownJobsTotal: Object.values(knownByKonto).reduce((s, arr) => s + sum(arr), 0),
+    newEngagementsTotal: Object.values(driverByKonto).reduce((s, arr) => s + sum(arr), 0),
+    carryOver,
+  };
+}
+
+/**
+ * Pure calculation: generate budget_entries from revenue, cost rules and salaries.
+ * Revenue is positive, costs/salaries negative, and overridden cells are never replaced.
  */
 export function computeGuideEntries(params: {
   costRules: CostRule[];
@@ -234,6 +416,7 @@ export function computeGuideEntries(params: {
   txns: Transaction[];
   priceIncreasePct: number;
   revenueByMonth?: number[];
+  revenuePlan?: RevenuePlan;
   existingEntries?: GuideEntry[];
 }): GuideEntry[] {
   const {
@@ -241,9 +424,10 @@ export function computeGuideEntries(params: {
     salaries,
     txns,
     priceIncreasePct,
-    revenueByMonth = new Array(12).fill(0),
+    revenuePlan,
     existingEntries = [],
   } = params;
+  const revenueByMonth = params.revenueByMonth ?? revenuePlan?.totalByMonth ?? emptyMonths();
 
   const overriddenMap = new Map<string, GuideEntry>();
   for (const e of existingEntries) {
@@ -252,7 +436,6 @@ export function computeGuideEntries(params: {
 
   const resultMap = new Map<string, GuideEntry>();
 
-  // 1) Cost rules
   for (const rule of costRules) {
     const months = computeCostRuleMonths(rule, txns, priceIncreasePct, revenueByMonth);
     const source: EntrySource = rule.method === 'abonnement' ? 'abonnement' : 'regel';
@@ -263,7 +446,7 @@ export function computeGuideEntries(params: {
         resultMap.set(key, {
           konto: rule.konto,
           month_index: m,
-          amount: -Math.abs(Number(val.toFixed(2))),
+          amount: -Math.abs(round2(val)),
           source,
           overridden: false,
         });
@@ -271,7 +454,6 @@ export function computeGuideEntries(params: {
     });
   }
 
-  // 2) Salaries (aggregate per konto + month)
   const salaryTotals = new Map<string, { konto: number; m: number; sum: number }>();
   for (const s of salaries) {
     const from = Math.max(1, Math.min(12, s.from_month));
@@ -290,17 +472,38 @@ export function computeGuideEntries(params: {
       resultMap.set(key, {
         konto,
         month_index: m,
-        amount: -Math.abs(Number(sum.toFixed(2))),
+        amount: -Math.abs(round2(sum)),
         source: 'loen',
         overridden: false,
       });
     }
   }
 
-  // 3) Re-attach all overridden entries untouched
-  for (const [key, entry] of overriddenMap) {
-    resultMap.set(key, entry);
+  if (revenuePlan) {
+    const accounts = new Set([
+      ...Object.keys(revenuePlan.driverByKonto).map(Number),
+      ...Object.keys(revenuePlan.knownByKonto).map(Number),
+    ]);
+    for (const konto of accounts) {
+      for (let m = 0; m < 12; m++) {
+        const key = `${konto}:${m}`;
+        if (overriddenMap.has(key)) continue;
+        const driverAmount = revenuePlan.driverByKonto[konto]?.[m] || 0;
+        const jobAmount = revenuePlan.knownByKonto[konto]?.[m] || 0;
+        const amount = round2(driverAmount + jobAmount);
+        if (amount !== 0) {
+          resultMap.set(key, {
+            konto,
+            month_index: m,
+            amount: Math.abs(amount),
+            source: driverAmount !== 0 ? 'driver' : 'opgave',
+            overridden: false,
+          });
+        }
+      }
+    }
   }
 
+  for (const [key, entry] of overriddenMap) resultMap.set(key, entry);
   return Array.from(resultMap.values());
 }

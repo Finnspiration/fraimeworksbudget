@@ -5,7 +5,13 @@ import {
   proposeSalaries,
   computeGuideEntries,
   computeCostRuleMonths,
+  computeDriverRevenue,
+  computeRevenuePlan,
   detectOneOffs,
+  proposeDrivers,
+  DEFAULT_BUDGET_SETTINGS,
+  type BudgetDriver,
+  type KnownJob,
 } from '@/lib/budget-guide';
 
 const mkTxn = (overrides: Partial<Transaction>): Transaction => ({
@@ -105,5 +111,127 @@ describe('budget-guide proposals and calculation', () => {
     expect(feb3600).toEqual({ konto: 3600, month_index: 1, amount: -1000, source: 'regel', overridden: false });
     expect(jan2216).toEqual({ konto: 2216, month_index: 0, amount: -25000, source: 'loen', overridden: false });
     expect(jul2216).toBeUndefined();
+  });
+});
+
+describe('budget-guide revenue calculation', () => {
+  const makeDriver = (overrides: Partial<BudgetDriver> = {}): BudgetDriver => ({
+    year: 2027,
+    budget_id: null,
+    type: 'indgang',
+    count: 10,
+    price: 1000,
+    invoicing: 'start',
+    duration_months: 1,
+    konto: 1010,
+    ...overrides,
+  });
+  const evenSettings = {
+    ...DEFAULT_BUDGET_SETTINGS,
+    seasonWeights: new Array(12).fill(1),
+  };
+
+  it('seeds four engagement types with zero count/price and the requested invoicing patterns', () => {
+    const drivers = proposeDrivers(2027);
+    expect(drivers.map(d => d.type)).toEqual(['indgang', 'intensiv', 'program', 'coaching']);
+    expect(drivers.map(d => d.invoicing)).toEqual(['start', 'start_slut', 'maanedlig', 'maanedlig']);
+    expect(drivers.every(d => d.count === 0 && d.price === 0 && d.duration_months === 1)).toBe(true);
+    expect(drivers.find(d => d.type === 'coaching')?.konto).toBe(1050);
+    expect(DEFAULT_BUDGET_SETTINGS.seasonWeights).toEqual([1, 1, 1, 1, 1, 1, 0.3, 1, 1, 1, 1, 0.5]);
+  });
+
+  it('distributes starts by season and preserves count × price', () => {
+    const result = computeDriverRevenue(
+      makeDriver({ count: 27.5, price: 33000 }),
+      100,
+      [1, 2, 1, 1, 1, 1, 0.3, 1, 1, 1, 1, 0.5]
+    );
+    expect(result.adjustedCount).toBe(27.5);
+    expect(result.monthly.reduce((s, v) => s + v, 0)).toBeCloseTo(27.5 * 33000, 6);
+    expect(result.carryOver).toBe(0);
+  });
+
+  it('invoices start_slut half at start and carries the final half past December', () => {
+    const weights = new Array(12).fill(0);
+    weights[11] = 1;
+    const result = computeDriverRevenue(
+      makeDriver({ count: 2, price: 10000, invoicing: 'start_slut', duration_months: 3 }),
+      100,
+      weights
+    );
+    expect(result.monthly[11]).toBeCloseTo(10000, 6);
+    expect(result.carryOver).toBeCloseTo(10000, 6);
+    expect(result.monthly.reduce((s, v) => s + v, 0) + result.carryOver).toBeCloseTo(20000, 6);
+  });
+
+  it('invoices monthly over duration and carries instalments after December', () => {
+    const weights = new Array(12).fill(0);
+    weights[10] = 1;
+    const result = computeDriverRevenue(
+      makeDriver({ count: 1, price: 1200, invoicing: 'maanedlig', duration_months: 12 }),
+      100,
+      weights
+    );
+    expect(result.monthly[10]).toBeCloseTo(100, 6);
+    expect(result.monthly[11]).toBeCloseTo(100, 6);
+    expect(result.carryOver).toBeCloseTo(1000, 6);
+    expect(result.monthly.reduce((s, v) => s + v, 0) + result.carryOver).toBeCloseTo(1200, 6);
+  });
+
+  it.each([
+    ['forsigtig', 7000],
+    ['forventet', 10000],
+    ['ambitiøs', 13000],
+  ] as const)('applies the %s scenario factor to new engagements', (scenario, expected) => {
+    const plan = computeRevenuePlan({
+      drivers: [makeDriver()],
+      knownJobs: [],
+      scenario,
+      settings: evenSettings,
+    });
+    expect(plan.newEngagementsTotal).toBeCloseTo(expected, 6);
+  });
+
+  it('uses known-job expected value and its monthly shares without scenario scaling', () => {
+    const job: KnownJob = {
+      year: 2027,
+      source: 'pipeline',
+      source_id: 'job-1',
+      title: 'Kendt opgave',
+      amount: 10000,
+      probability: 40,
+      months: [{ m: 1, share: 0.25 }, { m: 2, share: 0.75 }],
+      included: true,
+      konto: 1010,
+    };
+    const plan = computeRevenuePlan({ drivers: [], knownJobs: [job], scenario: 'forsigtig', settings: evenSettings });
+    expect(plan.totalByMonth[0]).toBeCloseTo(1000, 6);
+    expect(plan.totalByMonth[1]).toBeCloseTo(3000, 6);
+    expect(plan.knownJobsTotal).toBeCloseTo(4000, 6);
+
+    const entries = computeGuideEntries({ costRules: [], salaries: [], txns: [], priceIncreasePct: 0, revenuePlan: plan });
+    expect(entries.find(e => e.konto === 1010 && e.month_index === 0)).toMatchObject({ amount: 1000, source: 'opgave' });
+  });
+
+  it('makes pct_omsaetning costs follow the scenario revenue month by month', () => {
+    const weights = new Array(12).fill(0);
+    weights[0] = 1;
+    const plan = computeRevenuePlan({
+      drivers: [makeDriver({ count: 1, price: 10000 })],
+      knownJobs: [],
+      scenario: 'forventet',
+      settings: { ...evenSettings, seasonWeights: weights },
+    });
+    const entries = computeGuideEntries({
+      costRules: [{ year: 2027, konto: 1310, method: 'pct_omsaetning', params: { pct: 10 }, excluded_entry_ids: [] }],
+      salaries: [],
+      txns: [],
+      priceIncreasePct: 0,
+      revenueByMonth: plan.totalByMonth,
+      revenuePlan: plan,
+    });
+    expect(entries.find(e => e.konto === 1010 && e.month_index === 0)).toMatchObject({ amount: 10000, source: 'driver' });
+    expect(entries.find(e => e.konto === 1310 && e.month_index === 0)).toMatchObject({ amount: -1000, source: 'regel' });
+    expect(entries.find(e => e.konto === 1310 && e.month_index === 1)).toBeUndefined();
   });
 });

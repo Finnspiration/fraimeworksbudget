@@ -161,6 +161,7 @@ export default function Index() {
               plRows={state.activePL}
               allTxns={state.txns}
               futureExpenses={activeExpenses}
+              pipelineJobs={pipelineJobs}
             />
           </TabsContent>
           <TabsContent value="pipeline">

@@ -21,6 +21,7 @@ interface Props {
   allTxns: Transaction[];
   budget2026: Record<number, number[]>;
   priceIncreasePct: number;
+  revenueByMonth: number[];
   onPriceIncreaseChange: (pct: number) => void;
   onUpdateRule: (rule: CostRule) => void;
 }
@@ -34,7 +35,7 @@ const METHOD_LABELS: Record<CostMethod, string> = {
 };
 
 export default function BudgetGuideCostsStep({
-  year, costRules, plRows, allTxns, budget2026, priceIncreasePct, onPriceIncreaseChange, onUpdateRule,
+  year, costRules, plRows, allTxns, budget2026, priceIncreasePct, revenueByMonth, onPriceIncreaseChange, onUpdateRule,
 }: Props) {
   const acctMap = useMemo(() => {
     const m = new Map<number, string>();
@@ -45,7 +46,7 @@ export default function BudgetGuideCostsStep({
   const handleMethodChange = (rule: CostRule, method: CostMethod) => {
     let params = { ...rule.params };
     if (method === 'fast' && (!params.monthly || params.monthly.length !== 12)) {
-      const current = computeCostRuleMonths(rule, allTxns, priceIncreasePct);
+      const current = computeCostRuleMonths(rule, allTxns, priceIncreasePct, revenueByMonth);
       params = { monthly: current };
     } else if (method === 'pct_omsaetning' && params.pct == null) {
       params = { pct: 0 };
@@ -94,7 +95,7 @@ export default function BudgetGuideCostsStep({
               <th className="text-right px-3 py-2 font-medium">2026 real.</th>
               <th className="text-right px-3 py-2 font-medium">2026 budget</th>
               <th className="text-left px-3 py-2 font-medium">Metode</th>
-              <th className="text-right px-3 py-2 font-medium">Forslag {year}</th>
+              <th className="text-right px-3 py-2 font-medium">Forslag {year} (forventet)</th>
             </tr>
           </thead>
           <tbody>
@@ -103,7 +104,7 @@ export default function BudgetGuideCostsStep({
               const actual2026 = postings.reduce((s, t) => s + Number(t.belob), 0);
               const bud2026 = Math.abs(sumArr(budget2026[rule.konto] || []));
               const oneOffs = detectOneOffs(postings);
-              const months = computeCostRuleMonths(rule, allTxns, priceIncreasePct);
+              const months = computeCostRuleMonths(rule, allTxns, priceIncreasePct, revenueByMonth);
               const annual = sumArr(months);
 
               return (
@@ -164,7 +165,7 @@ export default function BudgetGuideCostsStep({
                           value={rule.params.pct ?? 0}
                           onChange={e => onUpdateRule({ ...rule, params: { ...rule.params, pct: Number(e.target.value) || 0 } })}
                         />
-                        <span className="text-muted-foreground">% (0 kr.)</span>
+                        <span className="text-muted-foreground">% = {fmt(annual)} kr.</span>
                       </div>
                     ) : (
                       <span className="font-medium">{fmt(annual)} kr.</span>

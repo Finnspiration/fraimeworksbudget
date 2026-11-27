@@ -7,10 +7,14 @@ import { Loader2, Sparkles } from 'lucide-react';
 import { fmt, sumArr } from '@/lib/budget-utils';
 import { computeCostRuleMonths } from '@/lib/budget-guide';
 import { useBudgetGuide } from '@/hooks/use-budget-guide';
+import BudgetGuideKnownJobsStep from '@/components/budget/BudgetGuideKnownJobsStep';
+import BudgetGuideDriversStep from '@/components/budget/BudgetGuideDriversStep';
+import BudgetGuideSeasonStep from '@/components/budget/BudgetGuideSeasonStep';
 import BudgetGuideCostsStep from '@/components/budget/BudgetGuideCostsStep';
 import BudgetGuideSalariesStep from '@/components/budget/BudgetGuideSalariesStep';
 import type { PLRow, Transaction } from '@/data/budget-constants';
 import type { FutureExpense } from '@/hooks/use-future-expenses';
+import type { PipelineJobWithCustomer } from '@/hooks/use-pipeline';
 import { toast } from 'sonner';
 
 interface Props {
@@ -20,6 +24,7 @@ interface Props {
   plRows: PLRow[];
   allTxns: Transaction[];
   futureExpenses: FutureExpense[];
+  pipelineJobs: PipelineJobWithCustomer[];
 }
 
 const STEPS = [
@@ -33,34 +38,34 @@ const STEPS = [
 ];
 
 export default function BudgetGuideTab({
-  year, availableYears, onSelectYear, plRows, allTxns, futureExpenses,
+  year, availableYears, onSelectYear, plRows, allTxns, futureExpenses, pipelineJobs,
 }: Props) {
   const [step, setStep] = useState(1);
   const [starting, setStarting] = useState(false);
 
-  const guide = useBudgetGuide(year, plRows, allTxns, futureExpenses);
+  const guide = useBudgetGuide(year, plRows, allTxns, futureExpenses, pipelineJobs);
   const hasDrafts = guide.drafts.length > 0;
 
   const totals = useMemo(() => {
+    const omsaetning = sumArr(guide.revenuePlan.totalByMonth);
     const omkostninger = guide.costRules.reduce(
-      (sum, r) => sum + sumArr(computeCostRuleMonths(r, allTxns, guide.settings.priceIncreasePct)),
+      (sum, r) => sum + sumArr(computeCostRuleMonths(r, allTxns, guide.settings.priceIncreasePct, guide.revenuePlan.totalByMonth)),
       0
     );
     const loen = guide.salaries.reduce(
       (sum, s) => sum + Math.max(0, s.to_month - s.from_month + 1) * Math.abs(Number(s.monthly_amount || 0)),
       0
     );
-    const omsaetning = 0; // Phase 3
     const resultat = omsaetning - omkostninger - loen;
-    return { omkostninger, loen, resultat };
-  }, [guide.costRules, guide.salaries, guide.settings.priceIncreasePct, allTxns]);
+    return { omsaetning, omkostninger, loen, resultat };
+  }, [guide.costRules, guide.salaries, guide.settings.priceIncreasePct, guide.revenuePlan, allTxns]);
 
   const handleStart = async () => {
     setStarting(true);
     try {
       await guide.startOrOpenDrafts();
       toast.success(`FraimeWorks: Budgetkladder for ${year} er klar`);
-      setStep(5);
+      setStep(2);
     } catch (err: any) {
       toast.error(`FraimeWorks: Kunne ikke oprette kladder (${err?.message || 'ukendt fejl'})`);
     } finally {
@@ -75,14 +80,17 @@ export default function BudgetGuideTab({
 
   return (
     <div className="space-y-4">
-      {/* Sticky summary bar */}
       <div className="sticky top-0 z-20 bg-card/95 backdrop-blur border rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-4 shadow-sm">
         <div className="flex items-center gap-2">
           <Sparkles className="h-4 w-4 text-primary" />
           <span className="text-sm font-semibold">Budgetguide {year}</span>
-          {hasDrafts && <Badge variant="secondary" className="text-xs">Kladde</Badge>}
+          {hasDrafts && <Badge variant="secondary" className="text-xs">Forventet · Kladde</Badge>}
         </div>
-        <div className="flex flex-wrap items-center gap-6 text-xs">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+          <div>
+            <span className="text-muted-foreground mr-1.5">Omsætning:</span>
+            <span className="font-semibold tabular-nums">{fmt(totals.omsaetning)} kr.</span>
+          </div>
           <div>
             <span className="text-muted-foreground mr-1.5">Omkostninger i alt:</span>
             <span className="font-semibold tabular-nums">{fmt(totals.omkostninger)} kr.</span>
@@ -92,7 +100,7 @@ export default function BudgetGuideTab({
             <span className="font-semibold tabular-nums">{fmt(totals.loen)} kr.</span>
           </div>
           <div>
-            <span className="text-muted-foreground mr-1.5">Resultat (oms. 0 kr.):</span>
+            <span className="text-muted-foreground mr-1.5">Resultat:</span>
             <span className={`font-semibold tabular-nums ${totals.resultat < 0 ? 'text-destructive' : 'text-[hsl(var(--budget-positive))]'}`}>
               {fmt(totals.resultat)} kr.
             </span>
@@ -100,7 +108,6 @@ export default function BudgetGuideTab({
         </div>
       </div>
 
-      {/* 7-step stepper */}
       <div className="flex flex-wrap gap-1.5">
         {STEPS.map(s => {
           const active = step === s.id;
@@ -120,7 +127,6 @@ export default function BudgetGuideTab({
         })}
       </div>
 
-      {/* Step content */}
       {step === 1 && (
         <Card>
           <CardHeader>
@@ -128,11 +134,11 @@ export default function BudgetGuideTab({
           </CardHeader>
           <CardContent className="space-y-4">
             <p className="text-sm text-muted-foreground">
-              Vælg regnskabsår. Guiden opretter tre budgetkladder (Forsigtig, Forventet og Ambitiøs) med fælles omkostninger og løn, og foreslår beløb ud fra 2026-tallene.
+              Vælg regnskabsår. Guiden opretter tre budgetkladder (Forsigtig, Forventet og Ambitiøs) med fælles opgaver, omkostninger og løn. Nye forløb følger scenariets faktor og sæsonprofil.
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <Select value={String(year)} onValueChange={v => onSelectYear(Number(v))}>
-                <SelectTrigger className="w-[120px] h-9 text-sm"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-[120px] h-9 text-sm" aria-label="Vælg budgetår i guiden"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {yearOptions.map(y => (
                     <SelectItem key={y} value={String(y)}>{y}</SelectItem>
@@ -148,13 +154,24 @@ export default function BudgetGuideTab({
         </Card>
       )}
 
-      {(step === 2 || step === 3 || step === 4 || step === 7) && (
-        <Card>
-          <CardContent className="py-12 text-center space-y-2">
-            <p className="text-base font-medium">{STEPS.find(s => s.id === step)?.label}</p>
-            <p className="text-sm text-muted-foreground">Kommer i næste fase</p>
-          </CardContent>
-        </Card>
+      {step === 2 && (
+        <BudgetGuideKnownJobsStep year={year} knownJobs={guide.knownJobs} onUpdate={guide.updateKnownJob} />
+      )}
+
+      {step === 3 && (
+        <BudgetGuideDriversStep
+          year={year}
+          drivers={guide.drivers}
+          knownJobs={guide.knownJobs}
+          settings={guide.settings}
+          plRows={plRows}
+          onUpdateDriver={guide.updateDriver}
+          onUpdateSettings={guide.updateSettings}
+        />
+      )}
+
+      {step === 4 && (
+        <BudgetGuideSeasonStep settings={guide.settings} allTxns={allTxns} onUpdateSettings={guide.updateSettings} />
       )}
 
       {step === 5 && (
@@ -165,6 +182,7 @@ export default function BudgetGuideTab({
           allTxns={allTxns}
           budget2026={guide.budget2026}
           priceIncreasePct={guide.settings.priceIncreasePct}
+          revenueByMonth={guide.revenuePlan.totalByMonth}
           onPriceIncreaseChange={guide.updatePriceIncreasePct}
           onUpdateRule={guide.updateCostRule}
         />
@@ -180,6 +198,15 @@ export default function BudgetGuideTab({
           onUpdate={guide.updateSalary}
           onDelete={guide.deleteSalary}
         />
+      )}
+
+      {step === 7 && (
+        <Card>
+          <CardContent className="py-12 text-center space-y-2">
+            <p className="text-base font-medium">7. Sammenlign og godkend</p>
+            <p className="text-sm text-muted-foreground">Kommer i næste fase</p>
+          </CardContent>
+        </Card>
       )}
     </div>
   );

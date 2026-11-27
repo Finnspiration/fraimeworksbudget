@@ -85,6 +85,59 @@ export type Database = {
           },
         ]
       }
+      budget_drivers: {
+        Row: {
+          budget_id: string | null
+          count: number
+          created_at: string
+          duration_months: number
+          id: string
+          invoicing: string
+          konto: number
+          note: string | null
+          price: number
+          type: string
+          updated_at: string
+          year: number
+        }
+        Insert: {
+          budget_id?: string | null
+          count?: number
+          created_at?: string
+          duration_months?: number
+          id?: string
+          invoicing: string
+          konto?: number
+          note?: string | null
+          price?: number
+          type: string
+          updated_at?: string
+          year: number
+        }
+        Update: {
+          budget_id?: string | null
+          count?: number
+          created_at?: string
+          duration_months?: number
+          id?: string
+          invoicing?: string
+          konto?: number
+          note?: string | null
+          price?: number
+          type?: string
+          updated_at?: string
+          year?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "budget_drivers_budget_id_fkey"
+            columns: ["budget_id"]
+            isOneToOne: false
+            referencedRelation: "budgets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       budget_entries: {
         Row: {
           amount: number
@@ -116,6 +169,62 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "budget_entries_budget_id_fkey"
+            columns: ["budget_id"]
+            isOneToOne: false
+            referencedRelation: "budgets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      budget_known_jobs: {
+        Row: {
+          amount: number
+          budget_id: string | null
+          created_at: string
+          id: string
+          included: boolean
+          konto: number
+          months: Json
+          probability: number
+          source: string
+          source_id: string
+          title: string
+          updated_at: string
+          year: number
+        }
+        Insert: {
+          amount?: number
+          budget_id?: string | null
+          created_at?: string
+          id?: string
+          included?: boolean
+          konto?: number
+          months?: Json
+          probability?: number
+          source: string
+          source_id: string
+          title: string
+          updated_at?: string
+          year: number
+        }
+        Update: {
+          amount?: number
+          budget_id?: string | null
+          created_at?: string
+          id?: string
+          included?: boolean
+          konto?: number
+          months?: Json
+          probability?: number
+          source?: string
+          source_id?: string
+          title?: string
+          updated_at?: string
+          year?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "budget_known_jobs_budget_id_fkey"
             columns: ["budget_id"]
             isOneToOne: false
             referencedRelation: "budgets"
