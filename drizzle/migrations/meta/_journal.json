@@ -15,6 +15,13 @@
       "when": 1795785806670,
       "tag": "0001_restrict_user_roles_select",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795788123563,
+      "tag": "0002_fix_economic_apply_replace_delete_where",
+      "breakpoints": true
     }
   ]
 }
