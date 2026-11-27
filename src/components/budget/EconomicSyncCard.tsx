@@ -2,26 +2,45 @@ import { useState, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { fmtDec } from '@/lib/budget-utils';
-import { MONTHS, type PLRow } from '@/data/budget-constants';
+import { MONTHS, type PLRow, type LiquidityConfig } from '@/data/budget-constants';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { RefreshCw, Play, CheckCircle2, RotateCcw, AlertCircle, FileDiff } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 
 interface CompRow { konto: number; m: number; excelSum: number; apiSum: number; excelN: number; apiN: number; }
+interface BankBalanceRow { m: number; flow: number; apiBalance: number; computedBalance: number; }
 interface UnmatchedLink { id: number; dato: string; bilag: string | null; konto: number; belob: number; tekst: string | null; kunde: boolean; fremtidig: boolean; }
 interface LinksReport { total: number; matched: number; unmatched: UnmatchedLink[]; }
 interface EcoAccount { nr: number; name: string; type: string; moms: string; }
 
 interface Props {
   activePL: PLRow[];
+  liquidityConfig: LiquidityConfig;
+  setLiquidityConfig: (v: LiquidityConfig) => void;
 }
 
-export default function EconomicSyncCard({ activePL }: Props) {
+export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidityConfig }: Props) {
   const qc = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
   const [onlyDiffs, setOnlyDiffs] = useState(true);
   const [ecoAccounts, setEcoAccounts] = useState<EcoAccount[] | null>(null);
+  const [driftInput, setDriftInput] = useState<string>(() => {
+    const list = liquidityConfig.driftskontoKonti;
+    return list && list.length > 0 ? list.join(', ') : '5820';
+  });
+
+  const saveDriftskonto = () => {
+    const nums = driftInput
+      .split(/[,;\s]+/)
+      .map(s => Number(s.trim()))
+      .filter(n => Number.isInteger(n) && n > 0);
+    const next = nums.length > 0 ? nums : [5820];
+    setDriftInput(next.join(', '));
+    setLiquidityConfig({ ...liquidityConfig, driftskontoKonti: next });
+    toast({ title: 'FraimeWorks · e-conomic', description: `Driftskonto gemt: ${next.join(', ')}` });
+  };
 
   const { data: runs = [] } = useQuery({
     queryKey: ['economic_sync_runs'],
@@ -100,7 +119,11 @@ export default function EconomicSyncCard({ activePL }: Props) {
     if (res?.accounts) setEcoAccounts(res.accounts);
   };
 
-  const compRows = ((pendingDryRun?.comparison as unknown as CompRow[]) || []).filter(
+  const rawComp = pendingDryRun?.comparison as unknown as (CompRow[] | { rows?: CompRow[]; bankBalance?: BankBalanceRow[]; bankAccounts?: number[] } | null);
+  const allCompRows: CompRow[] = Array.isArray(rawComp) ? rawComp : (rawComp?.rows || []);
+  const bankBalance: BankBalanceRow[] = Array.isArray(rawComp) ? [] : (rawComp?.bankBalance || []);
+  const compBankAccounts: number[] = Array.isArray(rawComp) ? [5820] : (rawComp?.bankAccounts || [5820]);
+  const compRows = allCompRows.filter(
     r => !onlyDiffs || Math.abs(r.apiSum - r.excelSum) >= 0.01 || r.apiN !== r.excelN
   );
   const links = pendingDryRun?.links as unknown as LinksReport | null;
@@ -132,6 +155,20 @@ export default function EconomicSyncCard({ activePL }: Props) {
           Omsætning og leverandøromkostninger fra e-conomic tæller på <strong>fakturadato</strong> (ikke betalingsdato).
           Natlig synkronisering kører automatisk kl. 02:30 dansk tid, når prøvekørslen er godkendt.
         </p>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <label htmlFor="eco-drift-konto" className="font-medium text-muted-foreground">Driftskonto (kontonr.):</label>
+          <Input
+            id="eco-drift-konto"
+            value={driftInput}
+            onChange={e => setDriftInput(e.target.value)}
+            onBlur={saveDriftskonto}
+            placeholder="5820"
+            className="h-8 w-36 text-xs font-mono"
+          />
+          <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={saveDriftskonto}>Gem</Button>
+          <span className="text-muted-foreground">Bruges til primo-saldo og faktisk kontantsaldo i Likviditet.</span>
+        </div>
 
         <div className="flex flex-wrap gap-2">
           {!activeApplied && (
@@ -187,6 +224,38 @@ export default function EconomicSyncCard({ activePL }: Props) {
                       ))}
                     </ul>
                   )}
+                </div>
+              </div>
+            )}
+
+            {bankBalance.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-xs font-medium">
+                  Driftskonto ({compBankAccounts.join(', ')}) ultimo saldo pr. måned (faktisk kontantbevægelse fra e-conomic vs. beregnet i Likviditet):
+                </div>
+                <div className="overflow-auto rounded border bg-background">
+                  <table className="w-full text-xs">
+                    <thead className="bg-muted">
+                      <tr>
+                        <th className="text-left p-1.5">Række</th>
+                        {bankBalance.map(b => <th key={b.m} className="text-right p-1.5">{MONTHS[b.m - 1]}</th>)}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr className="border-t">
+                        <td className="p-1.5 text-muted-foreground">Bevægelse ({compBankAccounts.join(', ')})</td>
+                        {bankBalance.map(b => <td key={b.m} className="p-1.5 text-right font-mono">{fmtDec(b.flow)}</td>)}
+                      </tr>
+                      <tr className="border-t">
+                        <td className="p-1.5 font-medium">e-conomic saldo</td>
+                        {bankBalance.map(b => <td key={b.m} className="p-1.5 text-right font-mono">{fmtDec(b.apiBalance)}</td>)}
+                      </tr>
+                      <tr className="border-t">
+                        <td className="p-1.5 font-medium">Beregnet Likviditet</td>
+                        {bankBalance.map(b => <td key={b.m} className="p-1.5 text-right font-mono">{fmtDec(b.computedBalance)}</td>)}
+                      </tr>
+                    </tbody>
+                  </table>
                 </div>
               </div>
             )}

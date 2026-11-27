@@ -173,6 +173,7 @@ export function useDbState() {
         modkonto: r.modkonto ?? undefined,
         faktura: r.faktura ?? undefined,
         customer_id: r.customer_id ?? null,
+        source: r.source ?? 'excel',
       })) as Transaction[];
     },
     enabled: seeded,

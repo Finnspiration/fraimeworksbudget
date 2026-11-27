@@ -157,6 +157,7 @@ export default function Index() {
           </TabsContent>
           <TabsContent value="import">
             <ImportTab txns={state.txns} setTxns={state.setTxns} customPL={state.customPL} setCustomPL={state.setCustomPL}
+              liquidityConfig={state.liquidityConfig} setLiquidityConfig={state.setLiquidityConfig}
               onImportComplete={async (allTxns) => {
                 const count = await matchAgainstTransactions(allTxns);
                 if (count > 0) {

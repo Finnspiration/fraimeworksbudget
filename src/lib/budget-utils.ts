@@ -393,6 +393,20 @@ export function computeLiquiditySection(params: {
   // Driftskonto saldo (ultimo) — cashflow formula for both r and b.
   // Realized saldo runs over all months with any realized activity (not gated by nReal),
   // so real transactions after nReal still count.
+  // When e-conomic bank postings exist on driftskontoKonti, use actual cash movements
+  // on those bank accounts (payment dates, no double counting) instead of accrual P&L.
+  const driftSet = new Set(config.driftskontoKonti ?? []);
+  const useActualBankPostings = driftSet.size > 0 && txns.some(tx => tx.source === 'economic' && driftSet.has(tx.konto));
+  const bankFlowReal = new Array(12).fill(0);
+  if (useActualBankPostings) {
+    txns.forEach(tx => {
+      if (!tx.dato || !driftSet.has(tx.konto)) return;
+      const d = new Date(tx.dato);
+      if (isNaN(d.getTime()) || d.getFullYear() !== YEAR) return;
+      bankFlowReal[d.getMonth()] += Number(tx.belob);
+    });
+  }
+
   const resRow = pl['res'] as PLValues | undefined;
   const driftR = new Array(12).fill(0);
   const driftB = new Array(12).fill(0);
@@ -401,8 +415,10 @@ export function computeLiquiditySection(params: {
   let accB = Number(config.primoSaldo || 0);
   let accP = Number(config.primoSaldo || 0);
   for (let i = 0; i < 12; i++) {
-    const cfR = (resRow?.r[i] || 0) + realMoms.salgs[i] - realMoms.kob[i]
-      - momsBetaltReal[i] - bskatReal[i] - andenGeldReal[i];
+    const cfR = useActualBankPostings
+      ? bankFlowReal[i]
+      : (resRow?.r[i] || 0) + realMoms.salgs[i] - realMoms.kob[i]
+        - momsBetaltReal[i] - bskatReal[i] - andenGeldReal[i];
     const cfB = (resRow?.b[i] || 0) + budgetMoms.salgs[i] - budgetMoms.kob[i]
       - momsBetaltBudget[i] - bskatBudget[i] - andenGeldBudget[i];
     accR += cfR;

@@ -116,6 +116,7 @@ export interface Transaction {
   modkonto?: number;
   faktura?: string;
   customer_id?: string | null;
+  source?: string;
 }
 
 export const INIT_TXN: Transaction[] = [
@@ -203,6 +204,7 @@ export const INIT_BSKAT_SELSKAB: BskatRate[] = [
 
 export interface LiquidityConfig {
   primoSaldo: number;
+  driftskontoKonti?: number[];
   momsAfregningKonti: number[];
   bskatKonti: number[];
   andenGeldKonti: number[];
@@ -210,6 +212,7 @@ export interface LiquidityConfig {
 
 export const INIT_LIQUIDITY_CONFIG: LiquidityConfig = {
   primoSaldo: 0,
+  driftskontoKonti: [5820],
   momsAfregningKonti: [],
   bskatKonti: [],
   andenGeldKonti: [],

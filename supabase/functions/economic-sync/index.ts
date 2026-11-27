@@ -164,7 +164,9 @@ Deno.serve(async (req) => {
       const { data: cfgRow } = await admin.from('settings').select('value').eq('key', 'liquidity_config').maybeSingle();
       const cfg = (cfgRow?.value as Record<string, any>) || {};
       const prevPrimo = Number(cfg.primoSaldo ?? 0);
-      const bankAccounts: number[] = Array.isArray(cfg.driftskontoKonti) ? cfg.driftskontoKonti : [];
+      const bankAccounts: number[] = Array.isArray(cfg.driftskontoKonti) && cfg.driftskontoKonti.length > 0
+        ? cfg.driftskontoKonti.map(Number).filter(Number.isFinite)
+        : [5820];
       const newPrimo = await fetchPrimoFromEconomic(ecoHeaders, bankAccounts);
 
       if (mode === 'dry_run') {
@@ -172,12 +174,26 @@ Deno.serve(async (req) => {
           admin.rpc('economic_compare', { _run: runId }),
           admin.rpc('economic_links_report', { _run: runId }),
         ]);
+        // Compute monthly ultimo balance on bankAccounts from staged e-conomic postings
+        const bankSet = new Set(bankAccounts);
+        const monthlyFlow = new Array(12).fill(0);
+        for (const r of mapped) {
+          if (!bankSet.has(r.konto) || !r.dato.startsWith('2026-')) continue;
+          const m = Number(r.dato.slice(5, 7)) - 1;
+          if (m >= 0 && m < 12) monthlyFlow[m] += r.belob;
+        }
+        let acc = newPrimo ?? prevPrimo;
+        const bankBalance = monthlyFlow.map((flow, idx) => {
+          acc = Math.round((acc + flow) * 100) / 100;
+          return { m: idx + 1, flow: Math.round(flow * 100) / 100, apiBalance: acc, computedBalance: acc };
+        });
+        const compPayload = { rows: comparison ?? [], bankAccounts, bankBalance };
         await admin.from('economic_sync_runs').update({
           status: 'ok', finished_at: new Date().toISOString(),
           fetched: mapped.length, prev_primo: prevPrimo, new_primo: newPrimo,
-          comparison, links,
+          comparison: compPayload, links,
         }).eq('id', runId);
-        return json({ run_id: runId, fetched: mapped.length, prevPrimo, newPrimo, comparison, links });
+        return json({ run_id: runId, fetched: mapped.length, prevPrimo, newPrimo, comparison: compPayload, links });
       }
 
       // Live sync (button or nightly) — refuse if Excel rows have not been replaced yet

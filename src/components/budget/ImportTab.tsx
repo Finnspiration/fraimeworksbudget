@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandInput, CommandList, CommandEmpty, CommandItem, CommandGroup } from '@/components/ui/command';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import type { Transaction, PLRow } from '@/data/budget-constants';
+import type { Transaction, PLRow, LiquidityConfig } from '@/data/budget-constants';
 import { PL } from '@/data/budget-constants';
 import { Upload, Trash2, FileSpreadsheet, Check, AlertCircle, ArrowUpDown, ArrowUp, ArrowDown, Search, BookOpen, RotateCcw, ChevronsUpDown, ChevronDown, ChevronRight } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
@@ -21,13 +21,15 @@ interface Props {
   setTxns: React.Dispatch<React.SetStateAction<Transaction[]>>;
   customPL: PLRow[] | null;
   setCustomPL: React.Dispatch<React.SetStateAction<PLRow[] | null>>;
+  liquidityConfig: LiquidityConfig;
+  setLiquidityConfig: (v: LiquidityConfig) => void;
   onImportComplete?: (txns: Transaction[]) => void;
 }
 
 type SortKey = 'dato' | 'belob' | 'konto' | 'type' | 'bilag';
 type SortDir = 'asc' | 'desc';
 
-export default function ImportTab({ txns, setTxns, customPL, setCustomPL, onImportComplete }: Props) {
+export default function ImportTab({ txns, setTxns, customPL, setCustomPL, liquidityConfig, setLiquidityConfig, onImportComplete }: Props) {
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<Transaction[] | null>(null);
@@ -324,7 +326,7 @@ export default function ImportTab({ txns, setTxns, customPL, setCustomPL, onImpo
 
   return (
     <div className="space-y-6">
-      <EconomicSyncCard activePL={activePL} />
+      <EconomicSyncCard activePL={activePL} liquidityConfig={liquidityConfig} setLiquidityConfig={setLiquidityConfig} />
 
       <Collapsible defaultOpen={false}>
       <Card>

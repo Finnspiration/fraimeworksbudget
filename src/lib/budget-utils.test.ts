@@ -305,4 +305,34 @@ describe('computeLiquiditySection - liq_drift.proj', () => {
     // Budget-only saldo uses budget throughout: 1000 + 50*12 = 1600
     expect(drift.b[11]).toBe(1600);
   });
+
+  it('uses actual bank postings on driftskontoKonti for e-conomic data instead of accrual P&L', () => {
+    // Invoice booked in Jan (P&L res = +10000), but cash received on bank 5820 in Feb (+12500 incl. VAT)
+    const pl: Record<string | number, { r: number[]; b: number[] }> = {
+      res: {
+        r: [10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        b: [0, 0, 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      },
+    };
+    const rows = computeLiquiditySection({
+      pl,
+      plRows: PL,
+      txns: [
+        { id: 1, dato: '2026-01-15', type: 'Kundefaktura', bilag: '1', tekst: 'Faktura', belob: -10000, konto: 1010, moms: 'U25', source: 'economic' },
+        { id: 2, dato: '2026-02-10', type: 'Kundeindbetaling', bilag: '2', tekst: 'Indbetaling', belob: 12500, konto: 5820, moms: null, source: 'economic' },
+      ],
+      momsBetalt: [0, 0, 0, 0],
+      bskat: [],
+      andenGeld: 0,
+      config: { primoSaldo: 150000, driftskontoKonti: [5820], momsAfregningKonti: [], bskatKonti: [], andenGeldKonti: [] },
+      nReal: 2,
+    });
+    const drift = rows.find(r => r.id === 'liq_drift')!;
+    // Jan: no cash moved yet -> stays 150000 (not 162500 from invoice date)
+    expect(drift.r[0]).toBe(150000);
+    // Feb: +12500 received on 5820 -> 162500
+    expect(drift.r[1]).toBe(162500);
+    // Proj switches to budget in Mar (+1000) -> 163500
+    expect(drift.proj![2]).toBe(163500);
+  });
 });
