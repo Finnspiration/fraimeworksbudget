@@ -8,6 +8,13 @@
       "when": 1795785134430,
       "tag": "0000_economic_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795785806670,
+      "tag": "0001_restrict_user_roles_select",
+      "breakpoints": true
     }
   ]
 }
