@@ -159,9 +159,20 @@ export function useDbState() {
   const { data: txns = [] } = useQuery({
     queryKey: ['db_transactions'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('transactions').select('*').order('id');
-      if (error) throw error;
-      return data.map(r => ({
+      const pageSize = 1000;
+      const allRows: any[] = [];
+      for (let from = 0; ; from += pageSize) {
+        const { data, error } = await supabase
+          .from('transactions')
+          .select('*')
+          .order('id')
+          .range(from, from + pageSize - 1);
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+        allRows.push(...data);
+        if (data.length < pageSize) break;
+      }
+      return allRows.map(r => ({
         id: r.id,
         dato: r.dato || '',
         type: r.type || '',
