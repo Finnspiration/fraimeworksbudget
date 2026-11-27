@@ -34,6 +34,8 @@ const TYPE_LABELS: Record<DriverType, string> = {
   coaching: 'Coaching',
 };
 
+const TYPE_ORDER: DriverType[] = ['indgang', 'intensiv', 'program', 'coaching'];
+
 const INVOICING_LABELS: Record<InvoicingPattern, string> = {
   start: 'Ved start',
   start_slut: '50 % start / 50 % slut',
@@ -47,6 +49,11 @@ export default function BudgetGuideDriversStep({
   const total = sumArr(plan.totalByMonth);
   const goal = Math.max(0, settings.revenueTarget || 0);
   const gap = Math.max(0, goal - total);
+  const goalPct = goal > 0 ? Math.min(100, Math.round((total / goal) * 100)) : 0;
+  const orderedDrivers = useMemo(
+    () => [...drivers].sort((a, b) => TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type)),
+    [drivers],
+  );
   const revenueAccounts = useMemo(() => {
     const accounts = plRows.filter(r => r.t === 'acct' && r.nr != null && r.nr >= 1001 && r.nr <= 1099);
     for (const fallback of [{ nr: 1010, lbl: 'Salg af varer/ydelser' }, { nr: 1050, lbl: 'Coaching' }]) {
@@ -78,6 +85,17 @@ export default function BudgetGuideDriversStep({
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">Forretningsplanen: 27,5 forløb × 33.000 kr. = 907.500 kr.</p>
+          {goal > 0 && (
+            <div className="space-y-1">
+              <div className="flex justify-between text-xs text-muted-foreground">
+                <span>Fremgang mod mål</span>
+                <span className="font-medium text-foreground tabular-nums">{goalPct} %</span>
+              </div>
+              <div className="h-2 rounded-full bg-muted overflow-hidden">
+                <div className="h-full bg-primary transition-all" style={{ width: `${goalPct}%` }} />
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="rounded-md bg-card border p-3">
               <div className="text-xs text-muted-foreground">Kendte opgaver (forventet værdi)</div>
@@ -108,96 +126,119 @@ export default function BudgetGuideDriversStep({
 
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base">3. Nye forløb ({year})</CardTitle>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <CardTitle className="text-base">3. Nye forløb ({year})</CardTitle>
+            <span className="text-sm font-semibold tabular-nums">I alt i {year}: {fmt(plan.newEngagementsTotal)} kr.</span>
+          </div>
           <p className="text-xs text-muted-foreground">
-            Antal er for Forventet. Forsigtig bruger 70 % og Ambitiøs 130 %. Beløb er netto ekskl. moms.
+            Angiv forventet antal og nettopris ekskl. moms. Forsigtig regner automatisk med 70 % og Ambitiøs med 130 %.
           </p>
         </CardHeader>
-        <CardContent className="p-0 overflow-x-auto">
-          <table className="w-full text-xs border-collapse min-w-[980px]">
-            <thead>
-              <tr className="border-y bg-muted/40 text-muted-foreground">
-                <th className="text-left px-3 py-2 font-medium">Type</th>
-                <th className="text-right px-3 py-2 font-medium">Antal/år</th>
-                <th className="text-right px-3 py-2 font-medium">Pris netto</th>
-                <th className="text-left px-3 py-2 font-medium">Fakturering</th>
-                <th className="text-right px-3 py-2 font-medium">Varighed (mdr.)</th>
-                <th className="text-left px-3 py-2 font-medium">Konto</th>
-                <th className="text-right px-3 py-2 font-medium">I {year}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {drivers.map(driver => {
-                const result = plan.driverResults.get(driver.type);
-                const average = scopeAverages.find(a => a.scope === driver.type && a.count > 0);
-                return (
-                  <tr key={driver.id || driver.type} className="border-b hover:bg-muted/20 align-top">
-                    <td className="px-3 py-2 font-medium">{TYPE_LABELS[driver.type]}</td>
-                    <td className="px-3 py-2">
+        <CardContent className="space-y-3">
+          {orderedDrivers.map(driver => {
+            const result = plan.driverResults.get(driver.type);
+            const yearTotal = sumArr(result?.monthly || []);
+            const average = scopeAverages.find(a => a.scope === driver.type && a.count > 0);
+            const label = TYPE_LABELS[driver.type];
+            return (
+              <div key={driver.id || driver.type} className="rounded-lg border bg-card p-4 space-y-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2 border-b">
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                    <h3 className="text-sm font-semibold">{label}</h3>
+                    {driver.count > 0 && (
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        Forsigtig: {(driver.count * 0.7).toLocaleString('da-DK', { maximumFractionDigits: 1 })} · Ambitiøs: {(driver.count * 1.3).toLocaleString('da-DK', { maximumFractionDigits: 1 })}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-right tabular-nums">
+                    <span className="text-sm font-semibold">{fmt(yearTotal)} kr.</span>
+                    <span className="text-xs text-muted-foreground ml-1">i {year}</span>
+                    {!!result?.carryOver && (
+                      <div className="text-xs text-muted-foreground">+ {fmt(result.carryOver)} kr. overføres til {year + 1}</div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-foreground">Antal forløb i {year} (Forventet)</label>
+                    <Input
+                      aria-label={`${label} antal per år`}
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      className="h-9 text-right tabular-nums"
+                      value={driver.count}
+                      onChange={e => onUpdateDriver({ ...driver, count: Math.max(0, Number(e.target.value) || 0) })}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-foreground">Pris pr. forløb (netto kr.)</label>
+                    <Input
+                      aria-label={`${label} pris netto`}
+                      type="number"
+                      min="0"
+                      step="1000"
+                      className="h-9 text-right tabular-nums"
+                      value={driver.price}
+                      onChange={e => onUpdateDriver({ ...driver, price: Math.max(0, Number(e.target.value) || 0) })}
+                    />
+                    {average && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs text-muted-foreground">
+                        <span>Gennemsnit af {average.count} tilbud: {fmt(average.average_total_dkk)} kr.</span>
+                        {driver.price !== average.average_total_dkk && (
+                          <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => onUpdateDriver({ ...driver, price: average.average_total_dkk })}>
+                            Brug gennemsnit fra tilbud
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-dashed">
+                  <div className="space-y-1">
+                    <label className="text-xs text-muted-foreground">Fakturering</label>
+                    <Select value={driver.invoicing} onValueChange={v => onUpdateDriver({ ...driver, invoicing: v as InvoicingPattern })}>
+                      <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {(Object.keys(INVOICING_LABELS) as InvoicingPattern[]).map(pattern => (
+                          <SelectItem key={pattern} value={pattern} className="text-xs">{INVOICING_LABELS[pattern]}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs text-muted-foreground">Varighed (måneder)</label>
+                    {driver.invoicing === 'start' ? (
+                      <div className="h-8 flex items-center text-xs text-muted-foreground">Faktureres samlet ved start</div>
+                    ) : (
                       <Input
-                        aria-label={`${TYPE_LABELS[driver.type]} antal per år`}
-                        type="number"
-                        min="0"
-                        step="0.5"
-                        className="h-8 w-24 ml-auto text-right text-xs tabular-nums"
-                        value={driver.count}
-                        onChange={e => onUpdateDriver({ ...driver, count: Math.max(0, Number(e.target.value) || 0) })}
-                      />
-                    </td>
-                    <td className="px-3 py-2">
-                      <Input
-                        aria-label={`${TYPE_LABELS[driver.type]} pris netto`}
-                        type="number"
-                        min="0"
-                        step="1000"
-                        className="h-8 w-28 ml-auto text-right text-xs tabular-nums"
-                        value={driver.price}
-                        onChange={e => onUpdateDriver({ ...driver, price: Math.max(0, Number(e.target.value) || 0) })}
-                      />
-                      {average && <div className="mt-1 max-w-36 ml-auto text-right text-[10px] text-muted-foreground space-y-1">
-                        <p>Gennemsnit af {average.count} tilbud: {fmt(average.average_total_dkk)} kr.</p>
-                        <Button variant="outline" size="sm" className="h-auto py-1 text-[10px] whitespace-normal" onClick={() => onUpdateDriver({ ...driver, price: average.average_total_dkk })}>Brug gennemsnit fra tilbud</Button>
-                      </div>}
-                    </td>
-                    <td className="px-3 py-2">
-                      <Select value={driver.invoicing} onValueChange={v => onUpdateDriver({ ...driver, invoicing: v as InvoicingPattern })}>
-                        <SelectTrigger className="h-8 w-48 text-xs"><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          {(Object.keys(INVOICING_LABELS) as InvoicingPattern[]).map(pattern => (
-                            <SelectItem key={pattern} value={pattern} className="text-xs">{INVOICING_LABELS[pattern]}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </td>
-                    <td className="px-3 py-2">
-                      <Input
-                        aria-label={`${TYPE_LABELS[driver.type]} varighed i måneder`}
+                        aria-label={`${label} varighed i måneder`}
                         type="number"
                         min="1"
                         max="120"
-                        className="h-8 w-20 ml-auto text-right text-xs"
+                        className="h-8 text-right text-xs tabular-nums"
                         value={driver.duration_months}
                         onChange={e => onUpdateDriver({ ...driver, duration_months: Math.max(1, Math.round(Number(e.target.value) || 1)) })}
                       />
-                    </td>
-                    <td className="px-3 py-2">
-                      <Select value={String(driver.konto)} onValueChange={v => onUpdateDriver({ ...driver, konto: Number(v) })}>
-                        <SelectTrigger className="h-8 w-52 text-xs"><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          {revenueAccounts.map(a => <SelectItem key={a.nr} value={String(a.nr)} className="text-xs">{a.nr} {a.lbl}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums font-semibold">
-                      {fmt(sumArr(result?.monthly || []))} kr.
-                      {!!result?.carryOver && <div className="text-[10px] font-normal text-muted-foreground mt-0.5">+ {fmt(result.carryOver)} næste år</div>}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          <div className="px-4 py-3 space-y-1.5 border-t">
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs text-muted-foreground">Bogføringskonto</label>
+                    <Select value={String(driver.konto)} onValueChange={v => onUpdateDriver({ ...driver, konto: Number(v) })}>
+                      <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {revenueAccounts.map(a => <SelectItem key={a.nr} value={String(a.nr)} className="text-xs">{a.nr} {a.lbl}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+          <div className="pt-1 space-y-1">
             <p className="text-xs text-muted-foreground">Prisforslag er gennemsnit fra Fraimeworkstilbud. Coaching har intet tilbudsgennemsnit.</p>
             {plan.carryOver > 0 && <p className="text-xs font-medium">Overføres til næste år: {fmt(plan.carryOver)} kr.</p>}
           </div>
