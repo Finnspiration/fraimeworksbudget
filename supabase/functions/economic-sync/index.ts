@@ -48,16 +48,25 @@ async function fetchYearsFrom2026(headers: Record<string, string>) {
 async function fetchPrimoFromEconomic(
   headers: Record<string, string>,
   bankAccounts: number[],
+  mapped: { konto: number; belob: number }[],
 ): Promise<number | null> {
   if (!bankAccounts.length) return null;
   let total = 0;
   let found = false;
   for (const nr of bankAccounts) {
     try {
-      const data = await ecoFetch(`${API}/accounts/${nr}/accounting-years/2026/totals`, headers);
-      const opening = Number(data?.openingBalance ?? data?.balanceBroughtForward);
-      if (Number.isFinite(opening)) { total += opening; found = true; }
-    } catch { /* account may not have 2026 totals */ }
+      const acct = await ecoFetch(`${API}/accounts/${nr}`, headers);
+      const currentBalance = Number(acct?.balance);
+      if (Number.isFinite(currentBalance)) {
+        const sum2026Plus = mapped
+          .filter(r => r.konto === nr)
+          .reduce((s, r) => s + r.belob, 0);
+        total += currentBalance - sum2026Plus;
+        found = true;
+      }
+    } catch (e) {
+      console.error(`fetchPrimoFromEconomic failed for account ${nr}:`, e);
+    }
   }
   return found ? Math.round(total * 100) / 100 : null;
 }
@@ -261,7 +270,7 @@ Deno.serve(async (req) => {
       const bankAccounts: number[] = Array.isArray(cfg.driftskontoKonti) && cfg.driftskontoKonti.length > 0
         ? cfg.driftskontoKonti.map(Number).filter(Number.isFinite)
         : [5820];
-      const newPrimo = await fetchPrimoFromEconomic(ecoHeaders, bankAccounts);
+      const newPrimo = await fetchPrimoFromEconomic(ecoHeaders, bankAccounts, mapped);
 
       if (mode === 'dry_run') {
         const [{ data: comparison }, { data: links }] = await Promise.all([

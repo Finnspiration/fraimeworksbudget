@@ -5,6 +5,9 @@ import {
   computeRealized,
   computePL,
   computeLiquiditySection,
+  computeRealMomsPerMonth,
+  computeEconomicMomsSkyldig,
+  getTxnAmounts,
 } from './budget-utils';
 import { PL, YEAR, INIT_LIQUIDITY_CONFIG, type PLRow, type BskatRate } from '@/data/budget-constants';
 
@@ -334,5 +337,68 @@ describe('computeLiquiditySection - liq_drift.proj', () => {
     expect(drift.r[1]).toBe(162500);
     // Proj switches to budget in Mar (+1000) -> 163500
     expect(drift.proj![2]).toBe(163500);
+  });
+});
+
+describe('e-conomic vs excel VAT handling', () => {
+  it('treats e-conomic belob as net (no /1.25) while keeping /1.25 for excel rows', () => {
+    const r = computeRealized(
+      [
+        { dato: '2026-03-10', konto: 1010, belob: -10000, moms: 'U25', source: 'economic' },
+        { dato: '2026-03-11', konto: 3664, belob: 9350.52, moms: 'I25', source: 'economic' },
+        { dato: '2026-04-10', konto: 1010, belob: -12500, moms: 'U25', source: 'excel' },
+        { dato: '2026-04-11', konto: 3664, belob: 11735.66, moms: 'I25', source: 'excel' },
+      ],
+      2026,
+      PL
+    );
+    expect(r['1010-3']).toBeCloseTo(10000, 2);
+    expect(r['3664-3']).toBeCloseTo(-9350.52, 2);
+    expect(r['1010-4']).toBeCloseTo(10000, 2);
+    expect(r['3664-4']).toBeCloseTo(-9388.53, 2);
+  });
+
+  it('computes salgsmoms/købsmoms as net * 0.25 for e-conomic P&L accounts only and ignores balance/moms accounts', () => {
+    const plWithBal: PLRow[] = [
+      ...PL,
+      { t: 'bal', nr: 5820, lbl: 'Driftskonto' },
+      { t: 'bal', nr: 6902, lbl: 'Salgsmoms' },
+      { t: 'bal', nr: 6903, lbl: 'Købsmoms' },
+    ];
+    const { salgs, kob } = computeRealMomsPerMonth(
+      [
+        { dato: '2026-02-01', konto: 1010, belob: -10000, moms: 'U25', source: 'economic' },
+        { dato: '2026-02-02', konto: 1310, belob: 4000, moms: 'I25', source: 'economic' },
+        // Balance/moms accounts with vatCode must be ignored for e-conomic
+        { dato: '2026-02-02', konto: 6902, belob: -2500, moms: 'U25', source: 'economic' },
+        { dato: '2026-02-02', konto: 6903, belob: 1000, moms: 'I25', source: 'economic' },
+        { dato: '2026-02-02', konto: 5820, belob: 12500, moms: 'I25', source: 'economic' },
+        // Excel row in March still uses brutto / 5
+        { dato: '2026-03-01', konto: 1010, belob: -12500, moms: 'U25', source: 'excel' },
+      ],
+      plWithBal
+    );
+    expect(salgs[1]).toBeCloseTo(2500, 2);
+    expect(kob[1]).toBeCloseTo(1000, 2);
+    expect(salgs[2]).toBeCloseTo(2500, 2);
+
+    // getTxnAmounts ignores moms on balance accounts for e-conomic
+    const balAmt = getTxnAmounts(12500, 'I25', 5820, plWithBal, 'economic');
+    expect(balAmt.momsBeloeb).toBe(0);
+    expect(balAmt.netto).toBe(12500);
+  });
+
+  it('computes e-conomic moms skyldig straight from 6902+6903+6906+6907+6917 balance', () => {
+    const skyldig = computeEconomicMomsSkyldig(
+      [
+        { dato: '2026-01-15', konto: 6902, belob: -84893.77, source: 'economic' },
+        { dato: '2026-01-15', konto: 6903, belob: 16832.12, source: 'economic' },
+        { dato: '2026-01-15', konto: 6907, belob: -1683.99, source: 'economic' },
+        { dato: '2026-01-15', konto: 6917, belob: 347.72, source: 'economic' },
+        { dato: '2026-01-15', konto: 5820, belob: -10000, source: 'economic' },
+      ],
+      2026
+    );
+    expect(skyldig).toBeCloseTo(69397.92, 2);
   });
 });

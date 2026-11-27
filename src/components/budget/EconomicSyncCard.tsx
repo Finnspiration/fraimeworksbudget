@@ -191,7 +191,9 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
             className="h-8 w-36 text-xs font-mono"
           />
           <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={saveDriftskonto}>Gem</Button>
-          <span className="text-muted-foreground">Bruges til primo-saldo og faktisk kontantsaldo i Likviditet.</span>
+          <span className="text-muted-foreground">
+            Driftskonto primo: <strong className="font-mono text-foreground">{fmtDec(Number(liquidityConfig.primoSaldo ?? 0))} kr.</strong>
+          </span>
         </div>
 
         <div className="flex flex-wrap gap-2">

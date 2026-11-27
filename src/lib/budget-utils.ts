@@ -5,7 +5,8 @@ export interface PLValues {
   b: number[];
 }
 
-function netBelob(belob: number, moms: string | null): number {
+function netBelob(belob: number, moms: string | null, source?: string | null): number {
+  if (source === 'economic') return Number(belob);
   return moms === 'I25' || moms === 'U25' ? belob / 1.25 : Number(belob);
 }
 
@@ -50,7 +51,7 @@ export function resolveEffectiveMoms(
 }
 
 export function computeRealized(
-  txns: { dato: string; konto: number; belob: number; moms: string | null }[],
+  txns: { dato: string; konto: number; belob: number; moms: string | null; source?: string | null }[],
   year: number = YEAR,
   plRows: PLRow[] = PL
 ): Record<string, number> {
@@ -61,7 +62,7 @@ export function computeRealized(
     if (isNaN(d.getTime()) || d.getFullYear() !== year) return;
     const m = d.getMonth() + 1;
     const effectiveMoms = resolveEffectiveMoms(tx.moms, tx.konto, plRows);
-    const net = netBelob(tx.belob, effectiveMoms);
+    const net = netBelob(tx.belob, effectiveMoms, tx.source);
     const key = `${tx.konto}-${m}`;
     r[key] = (r[key] || 0) - net;
   });
@@ -134,7 +135,8 @@ export function getTxnAmounts(
   plRows: PLRow[],
   source?: string | null
 ): { netto: number; momsBeloeb: number; brutto: number; momsCode: string | null } {
-  const momsCode = resolveEffectiveMoms(txMoms?.trim(), konto, plRows);
+  const isPLAcct = plRows.some(r => r.t === 'acct' && r.nr === konto);
+  const momsCode = source === 'economic' && !isPLAcct ? null : resolveEffectiveMoms(txMoms?.trim(), konto, plRows);
   const hasMoms = momsCode === 'U25' || momsCode === 'I25';
   const absBelob = Math.abs(belob);
   if (source === 'economic') {
@@ -254,23 +256,50 @@ export function computeBudgetMomsPerMonth(
 }
 
 export function computeRealMomsPerMonth(
-  txns: { dato: string; konto: number; belob: number; moms: string | null }[],
+  txns: { dato: string; konto: number; belob: number; moms: string | null; source?: string | null }[],
   plRows: PLRow[]
 ): { salgs: number[]; kob: number[] } {
   const salgs = new Array(12).fill(0);
   const kob = new Array(12).fill(0);
+  const plAcctSet = new Set(plRows.filter(r => r.t === 'acct' && r.nr != null).map(r => r.nr!));
   txns.forEach(tx => {
     if (!tx.dato) return;
     const d = new Date(tx.dato);
     if (isNaN(d.getTime()) || d.getFullYear() !== YEAR) return;
+    if (tx.source === 'economic' && !plAcctSet.has(tx.konto)) return;
     const eff = resolveEffectiveMoms(tx.moms, tx.konto, plRows);
     if (eff !== 'U25' && eff !== 'I25') return;
     const m = d.getMonth();
-    const val = Math.abs(Number(tx.belob)) / 5;
+    const val = tx.source === 'economic'
+      ? Math.abs(Number(tx.belob)) * 0.25
+      : Math.abs(Number(tx.belob)) / 5;
     if (eff === 'U25') salgs[m] += val;
     else kob[m] += val;
   });
   return { salgs, kob };
+}
+
+export const MOMS_BALANCE_ACCOUNTS = new Set([6902, 6903, 6906, 6907, 6917]);
+
+/**
+ * Compute realized "moms skyldig" directly from the balance of the e-conomic VAT accounts
+ * (6902, 6903, 6906, 6907, 6917) when present. Credit (negative) = owed to Skat, so we negate.
+ */
+export function computeEconomicMomsSkyldig(
+  txns: { dato: string; konto: number; belob: number; source?: string | null }[],
+  year: number = YEAR
+): number | null {
+  let found = false;
+  let sum = 0;
+  for (const tx of txns) {
+    if (tx.source !== 'economic' || !MOMS_BALANCE_ACCOUNTS.has(tx.konto)) continue;
+    if (!tx.dato) continue;
+    const d = new Date(tx.dato);
+    if (isNaN(d.getTime()) || d.getFullYear() !== year) continue;
+    sum += Number(tx.belob);
+    found = true;
+  }
+  return found ? -sum : null;
 }
 
 /**

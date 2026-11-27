@@ -20,13 +20,14 @@ interface CellWithTooltipProps {
   budgetBase?: number;
 }
 
-function netBelobResolved(belob: number, moms: string | null): number {
+function netBelobResolved(belob: number, moms: string | null, source?: string | null): number {
+  if (source === 'economic') return Number(belob);
   return moms === 'I25' || moms === 'U25' ? belob / 1.25 : Number(belob);
 }
 
 function resolvedNetForTx(t: Transaction, plRows?: PLRow[]): number {
   const effectiveMoms = plRows ? resolveEffectiveMoms(t.moms, t.konto, plRows) : t.moms;
-  return netBelobResolved(t.belob, effectiveMoms);
+  return netBelobResolved(t.belob, effectiveMoms, t.source);
 }
 
 export function CellWithTooltip({

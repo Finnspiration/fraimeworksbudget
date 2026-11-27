@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, LineChart, Line, ReferenceLine } from 'recharts';
 import { MONTHS, YEAR, type PLRow, type BskatRate } from '@/data/budget-constants';
-import { fmt, sumArr, getTxnAmounts, resolveEffectiveMoms, getRevenueAccounts, type PLValues } from '@/lib/budget-utils';
+import { fmt, sumArr, getTxnAmounts, resolveEffectiveMoms, getRevenueAccounts, computeRealMomsPerMonth, computeEconomicMomsSkyldig, type PLValues } from '@/lib/budget-utils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
@@ -154,22 +154,30 @@ export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = 
 
   const debtData = useMemo(() => {
     let totalMomsOwed = 0;
+    const ecoMomsSkyldig = computeEconomicMomsSkyldig(txns, YEAR);
+    const realMoms = computeRealMomsPerMonth(txns, activePL);
     const qDefs = [
       { months: [0, 1, 2] },
       { months: [3, 4, 5] },
       { months: [6, 7, 8] },
       { months: [9, 10, 11] },
     ];
-    qDefs.forEach((q, qi) => {
-      // Realiseret moms fra kassekladde
-      const salgsmoms = txns
-        .filter(tx => tx.dato && new Date(tx.dato).getFullYear() === YEAR && q.months.includes(new Date(tx.dato).getMonth()) && resolveEffectiveMoms(tx.moms, tx.konto, activePL) === 'U25')
-        .reduce((s, tx) => s + Math.abs(tx.belob) / 5, 0);
-      const kobsmoms = txns
-        .filter(tx => tx.dato && new Date(tx.dato).getFullYear() === YEAR && q.months.includes(new Date(tx.dato).getMonth()) && resolveEffectiveMoms(tx.moms, tx.konto, activePL) === 'I25')
-        .reduce((s, tx) => s + tx.belob / 5, 0);
-
-      // Budgetteret moms for fremtidige måneder
+    if (ecoMomsSkyldig !== null) {
+      totalMomsOwed = ecoMomsSkyldig;
+      for (let mi = nReal; mi < 12; mi++) {
+        for (const nr of u25Accounts) {
+          const v = pl[nr] as PLValues | undefined;
+          if (v) totalMomsOwed += Math.abs(v.b[mi]) * 0.25;
+        }
+        for (const nr of i25Accounts) {
+          const v = pl[nr] as PLValues | undefined;
+          if (v) totalMomsOwed -= Math.abs(v.b[mi]) * 0.25;
+        }
+      }
+    } else {
+      qDefs.forEach((q, qi) => {
+        const salgsmoms = q.months.reduce((s, mi) => s + realMoms.salgs[mi], 0);
+        const kobsmoms = q.months.reduce((s, mi) => s + realMoms.kob[mi], 0);
       let budSalg = 0, budKob = 0;
       for (const mi of q.months) {
         if (mi < nReal) continue;
@@ -187,6 +195,7 @@ export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = 
       const betalt = momsBetalt[qi] || 0;
       totalMomsOwed += netto - betalt;
     });
+    }
 
     // Skat — ingen skat på tab
     const totalBskatBetalt = bskat.reduce((s, r) => s + r.betalt, 0);
