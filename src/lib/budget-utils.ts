@@ -332,6 +332,8 @@ export function computeLiquiditySection(params: {
   andenGeld: number;
   config: LiquidityConfig;
   nReal: number;
+  budgetMomsPayments?: number[];
+  projectedMomsPayments?: number[];
   year?: number;
 }): LiquidityRow[] {
   const { pl, plRows, txns, momsBetalt, bskat, andenGeld, config, nReal, year = YEAR } = params;
@@ -343,6 +345,7 @@ export function computeLiquiditySection(params: {
   const momsBetaltBudget = new Array(12).fill(0);
   momsBetaltBudget[6] = Number(momsBetalt[0] || 0);
   momsBetaltBudget[9] = Number(momsBetalt[1] || 0);
+  if (params.budgetMomsPayments) params.budgetMomsPayments.forEach((v,m) => { momsBetaltBudget[m] = v; });
 
   // Moms betalt — realized: transactions on momsAfregningKonti, with fallback to
   // momsBetalt-array (Q1→jul, Q2→okt). Fallback is only used in months without transactions
@@ -464,7 +467,8 @@ export function computeLiquiditySection(params: {
       - momsBetaltBudget[i] - bskatBudget[i] - andenGeldBudget[i];
     accR += cfR;
     accB += cfB;
-    accP += i < nReal ? cfR : cfB;
+    const cfP = params.projectedMomsPayments ? cfB + momsBetaltBudget[i] - (params.projectedMomsPayments[i] || 0) : cfB;
+    accP += i < nReal ? cfR : cfP;
     driftR[i] = accR;
     driftB[i] = accB;
     driftProj[i] = accP;

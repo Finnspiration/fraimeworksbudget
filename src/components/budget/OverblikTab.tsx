@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { TrendingUp, TrendingDown, DollarSign, Target, BarChart3, Crosshair, Users, AlertTriangle } from 'lucide-react';
 import { useRevenueTransactions, type PipelineJobWithCustomer } from '@/hooks/use-pipeline';
+import BudgetRevisionFollowUp from './BudgetRevisionFollowUp';
 import type { Transaction } from '@/data/budget-constants';
 
 interface Props {
@@ -27,6 +28,7 @@ interface Props {
   hasBudget: boolean;
   isDraft?: boolean;
   onOpenGuide?: () => void;
+  originalPL?: Record<string|number,PLValues>; revisedPL?: Record<string|number,PLValues>;
 }
 
 function KpiCard({ label, value, sub, positive, icon }: { label: string; value: string; sub?: string; positive?: boolean; icon: React.ReactNode }) {
@@ -41,7 +43,7 @@ function KpiCard({ label, value, sub, positive, icon }: { label: string; value: 
   );
 }
 
-export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = [], budgetMode, setBudgetMode, momsBetalt, bskat, andenGeld, skatPct, virksomhedstype, year, hasBudget, isDraft, onOpenGuide }: Props) {
+export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = [], budgetMode, setBudgetMode, momsBetalt, bskat, andenGeld, skatPct, virksomhedstype, year, hasBudget, isDraft, onOpenGuide, originalPL, revisedPL }: Props) {
   const { data: revenueTxns = [] } = useRevenueTransactions(activePL);
   const yearPipelineJobs = useMemo(
     () => pipelineJobs.filter(j => j.expected_payment_date && new Date(j.expected_payment_date).getFullYear() === year),
@@ -236,6 +238,7 @@ export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = 
 
   return (
     <div className="space-y-6">
+      <BudgetRevisionFollowUp pl={pl} originalPL={originalPL} revisedPL={revisedPL}/>
       {isDraft && (
         <div className="flex items-center gap-2 rounded-lg border bg-muted/40 px-4 py-2 text-xs">
           <Badge variant="secondary">Kladde</Badge>

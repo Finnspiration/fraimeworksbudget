@@ -12,7 +12,9 @@ import BudgetGuideDriversStep from '@/components/budget/BudgetGuideDriversStep';
 import BudgetGuideSeasonStep from '@/components/budget/BudgetGuideSeasonStep';
 import BudgetGuideCostsStep from '@/components/budget/BudgetGuideCostsStep';
 import BudgetGuideSalariesStep from '@/components/budget/BudgetGuideSalariesStep';
-import type { PLRow, Transaction } from '@/data/budget-constants';
+import BudgetGuideApprovalStep from '@/components/budget/BudgetGuideApprovalStep';
+import { useBudgetComparison } from '@/hooks/use-budget-comparison';
+import type { BskatRate, LiquidityConfig, PLRow, Transaction } from '@/data/budget-constants';
 import type { FutureExpense } from '@/hooks/use-future-expenses';
 import type { PipelineJobWithCustomer } from '@/hooks/use-pipeline';
 import { toast } from 'sonner';
@@ -25,6 +27,7 @@ interface Props {
   allTxns: Transaction[];
   futureExpenses: FutureExpense[];
   pipelineJobs: PipelineJobWithCustomer[];
+  liquidityConfig: LiquidityConfig; bskat: BskatRate[]; momsBetalt: number[]; skatPct: number; nReal: number; andenGeld: number;
 }
 
 const STEPS = [
@@ -38,15 +41,18 @@ const STEPS = [
 ];
 
 export default function BudgetGuideTab({
-  year, availableYears, onSelectYear, plRows, allTxns, futureExpenses, pipelineJobs,
+  year, availableYears, onSelectYear, plRows, allTxns, futureExpenses, pipelineJobs, liquidityConfig, bskat, momsBetalt, skatPct, nReal, andenGeld,
 }: Props) {
   const [step, setStep] = useState(1);
   const [starting, setStarting] = useState(false);
 
   const guide = useBudgetGuide(year, plRows, allTxns, futureExpenses, pipelineJobs, step === 2);
-  const hasDrafts = guide.drafts.length > 0;
+  const hasDrafts = guide.versions.length > 0;
+  const comparison = useBudgetComparison(guide, {year,plRows,txns:allTxns,config:liquidityConfig,rates:bskat,momsBetalt,skatPct,nReal,andenGeld});
 
   const totals = useMemo(() => {
+    const figures = comparison.comparisons.find(c => c.budget.id === guide.viewBudget?.id)?.figures;
+    if (figures && !comparison.loading) return {omsaetning: sumArr(figures.revenue),omkostninger:sumArr(figures.costs),loen:sumArr(figures.salaries),resultat:sumArr(figures.result)};
     const omsaetning = sumArr(guide.revenuePlan.totalByMonth);
     const omkostninger = guide.costRules.reduce(
       (sum, r) => sum + sumArr(computeCostRuleMonths(r, allTxns, guide.settings.priceIncreasePct, guide.revenuePlan.totalByMonth)),
@@ -58,7 +64,7 @@ export default function BudgetGuideTab({
     );
     const resultat = omsaetning - omkostninger - loen;
     return { omsaetning, omkostninger, loen, resultat };
-  }, [guide.costRules, guide.salaries, guide.settings.priceIncreasePct, guide.revenuePlan, allTxns]);
+  }, [guide.costRules, guide.salaries, guide.settings.priceIncreasePct, guide.revenuePlan, allTxns, comparison.comparisons, comparison.loading, guide.viewBudget?.id]);
 
   const handleStart = async () => {
     setStarting(true);
@@ -84,7 +90,7 @@ export default function BudgetGuideTab({
         <div className="flex items-center gap-2">
           <Sparkles className="h-4 w-4 text-primary" />
           <span className="text-sm font-semibold">Budgetguide {year}</span>
-          {hasDrafts && <Badge variant="secondary" className="text-xs">Forventet · Kladde</Badge>}
+          {hasDrafts && <Badge variant="secondary" className="text-xs">{guide.viewBudget?.scenario} · {guide.readOnly ? 'Låst' : 'Kladde'} · v{guide.viewBudget?.version}</Badge>}
         </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
           <div>
@@ -145,7 +151,7 @@ export default function BudgetGuideTab({
                   ))}
                 </SelectContent>
               </Select>
-              <Button onClick={handleStart} disabled={starting || guide.isLoading}>
+              <Button onClick={handleStart} disabled={starting || guide.isLoading || year<=2026 || guide.readOnly && hasDrafts}>
                 {starting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                 {hasDrafts ? `Åbn budgetkladder for ${year}` : `Opret budgetkladder for ${year}`}
               </Button>
@@ -154,6 +160,8 @@ export default function BudgetGuideTab({
         </Card>
       )}
 
+      {guide.readOnly && hasDrafts && <div className="border-y py-3 flex items-center justify-between gap-3 text-sm"><span>Budgettet er låst. {guide.viewBudget?.status === 'godkendt' ? 'Lav en revision for at ændre budgettet.' : 'Afslut eller afbryd godkendelsen i trin 7.'}</span><Button variant="outline" size="sm" onClick={() => setStep(7)}>Sammenlign og godkend</Button></div>}
+      <fieldset disabled={guide.readOnly} className="min-w-0">
       {step === 2 && (
         <BudgetGuideKnownJobsStep year={year} knownJobs={guide.knownJobs} onUpdate={guide.updateKnownJob}
           offers={guide.tilbudFeed.offers} settings={guide.settings} fetching={guide.tilbudFeed.isFetching}
@@ -204,14 +212,8 @@ export default function BudgetGuideTab({
         />
       )}
 
-      {step === 7 && (
-        <Card>
-          <CardContent className="py-12 text-center space-y-2">
-            <p className="text-base font-medium">7. Sammenlign og godkend</p>
-            <p className="text-sm text-muted-foreground">Kommer i næste fase</p>
-          </CardContent>
-        </Card>
-      )}
+      </fieldset>
+      {step === 7 && <BudgetGuideApprovalStep comparison={comparison} year={year} />}
     </div>
   );
 }

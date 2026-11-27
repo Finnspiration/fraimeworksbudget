@@ -7,6 +7,7 @@ import type { PipelineJobWithCustomer } from '@/hooks/use-pipeline';
 import { useTilbudFeed } from '@/hooks/use-tilbud-feed';
 import { offerToKnownJob } from '@/lib/tilbud-utils';
 import { toast } from 'sonner';
+import { isBudgetLocked, type BudgetVersion, type RuleSnapshot } from '@/lib/budget-comparison';
 import {
   DEFAULT_BUDGET_SETTINGS,
   proposeCostRules,
@@ -31,11 +32,7 @@ const SCENARIOS: { key: BudgetScenario; label: string }[] = [
   { key: 'ambitiøs', label: 'Ambitiøs' },
 ];
 
-interface GuideDraft {
-  id: string;
-  scenario: string;
-  settings: Json;
-}
+type GuideDraft = BudgetVersion;
 
 interface SyncInput {
   targetDrafts: GuideDraft[];
@@ -113,31 +110,37 @@ export function useBudgetGuide(
   const qc = useQueryClient();
   const tilbudFeed = useTilbudFeed(fetchOffers);
 
-  const { data: drafts = [], isLoading: loadingDrafts } = useQuery({
+  const { data: versions = [], isLoading: loadingDrafts } = useQuery({
     queryKey: ['guide_drafts', year],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('budgets')
         .select('*')
         .eq('year', year)
-        .eq('status', 'kladde')
-        .order('scenario');
+        .order('version', { ascending: false }).order('scenario');
       if (error) throw error;
-      return (data || []) as GuideDraft[];
+      return (data || []) as BudgetVersion[];
     },
   });
 
+  const editable = versions.filter(b => b.status === 'kladde' && !b.is_reference);
+  const viewBudget = editable.find(b => b.parent_id) ?? editable.find(b => b.scenario === 'forventet') ?? editable[0] ?? versions.find(b => b.is_active) ?? versions[0];
+  const drafts = editable.filter(b => b.version === viewBudget?.version);
+  const readOnly = !viewBudget || isBudgetLocked(viewBudget);
+  const scopeId = viewBudget?.parent_id ? viewBudget.id : null;
+  const snapshot = viewBudget?.rule_snapshot as Partial<RuleSnapshot> | undefined;
+
   const { data: costRules = [], isLoading: loadingCosts } = useQuery({
-    queryKey: ['guide_cost_rules', year],
+    queryKey: ['guide_cost_rules', year, scopeId],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('budget_cost_rules')
         .select('*')
         .eq('year', year)
-        .is('budget_id', null)
+        .filter('budget_id', scopeId ? 'eq' : 'is', scopeId ?? 'null')
         .order('konto');
       if (error) throw error;
-      return (data || []).map(r => ({
+      return (readOnly && snapshot?.costRules ? snapshot.costRules : data || []).map(r => ({
         id: r.id,
         year: r.year,
         budget_id: r.budget_id,
@@ -151,16 +154,16 @@ export function useBudgetGuide(
   });
 
   const { data: salaries = [], isLoading: loadingSalaries } = useQuery({
-    queryKey: ['guide_salaries', year],
+    queryKey: ['guide_salaries', year, scopeId],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('budget_salaries')
         .select('*')
         .eq('year', year)
-        .is('budget_id', null)
+        .filter('budget_id', scopeId ? 'eq' : 'is', scopeId ?? 'null')
         .order('created_at');
       if (error) throw error;
-      return (data || []).map(r => ({
+      return (readOnly && snapshot?.salaries ? snapshot.salaries : data || []).map(r => ({
         id: r.id,
         year: r.year,
         budget_id: r.budget_id,
@@ -174,30 +177,30 @@ export function useBudgetGuide(
   });
 
   const { data: drivers = [], isLoading: loadingDrivers } = useQuery({
-    queryKey: ['guide_drivers', year],
+    queryKey: ['guide_drivers', year, scopeId],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('budget_drivers')
         .select('*')
         .eq('year', year)
-        .is('budget_id', null)
+        .filter('budget_id', scopeId ? 'eq' : 'is', scopeId ?? 'null')
         .order('type');
       if (error) throw error;
-      return (data || []).map(mapDriver);
+      return (readOnly && snapshot?.drivers ? snapshot.drivers : data || []).map(mapDriver);
     },
   });
 
   const { data: storedKnownJobs = [], isLoading: loadingKnownJobs } = useQuery({
-    queryKey: ['guide_known_jobs', year],
+    queryKey: ['guide_known_jobs', year, scopeId],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('budget_known_jobs')
         .select('*')
         .eq('year', year)
-        .is('budget_id', null)
+        .filter('budget_id', scopeId ? 'eq' : 'is', scopeId ?? 'null')
         .order('created_at');
       if (error) throw error;
-      return (data || []).map(mapKnownJob);
+      return (readOnly && snapshot?.knownJobs ? snapshot.knownJobs : data || []).map(mapKnownJob);
     },
   });
 
@@ -235,26 +238,26 @@ export function useBudgetGuide(
       customer_name: job.customer_name || yearPipelineJobs.find(p => p.id === job.source_id)?.customers?.name || null,
     } : job);
     const existing = new Set(storedKnownJobs.filter(j => j.source === 'pipeline').map(j => j.source_id));
-    for (const job of yearPipelineJobs) {
+    for (const job of readOnly ? [] : yearPipelineJobs) {
       if (!existing.has(job.id)) result.push(pipelineJobToKnownJob(job, year));
     }
     return result;
-  }, [storedKnownJobs, yearPipelineJobs, year]);
+  }, [storedKnownJobs, yearPipelineJobs, year, readOnly]);
 
   const settings: BudgetGuideSettings = useMemo(() => ({
     ...DEFAULT_BUDGET_SETTINGS,
-    ...((drafts[0]?.settings as Partial<BudgetGuideSettings>) || {}),
+    ...((viewBudget?.settings as Partial<BudgetGuideSettings>) || {}),
     newCountPct: {
       ...DEFAULT_BUDGET_SETTINGS.newCountPct,
-      ...(((drafts[0]?.settings as Partial<BudgetGuideSettings>) || {}).newCountPct || {}),
+      ...(((viewBudget?.settings as Partial<BudgetGuideSettings>) || {}).newCountPct || {}),
     },
     sentOfferProb: {
       ...DEFAULT_BUDGET_SETTINGS.sentOfferProb,
-      ...(((drafts[0]?.settings as Partial<BudgetGuideSettings>) || {}).sentOfferProb || {}),
+      ...(((viewBudget?.settings as Partial<BudgetGuideSettings>) || {}).sentOfferProb || {}),
     },
-    seasonWeights: ((drafts[0]?.settings as Partial<BudgetGuideSettings>) || {}).seasonWeights
+    seasonWeights: ((viewBudget?.settings as Partial<BudgetGuideSettings>) || {}).seasonWeights
       || [...DEFAULT_BUDGET_SETTINGS.seasonWeights],
-  }), [drafts]);
+  }), [viewBudget]);
 
   const revenuePlan = useMemo(() => computeRevenuePlan({
     drivers,
@@ -280,6 +283,8 @@ export function useBudgetGuide(
   const syncDraftEntries = useCallback(async (input: SyncInput) => {
     const { targetDrafts, costRules: nextCostRules, salaries: nextSalaries, drivers: nextDrivers, knownJobs: nextKnownJobs, settings: nextSettings } = input;
     for (const draft of targetDrafts) {
+      const { data: currentBudget } = await supabase.from('budgets').select('status, frozen, is_reference').eq('id', draft.id).single();
+      if (!currentBudget || isBudgetLocked(currentBudget)) continue;
       const { data: existing, error: existingError } = await supabase
         .from('budget_entries')
         .select('konto, month_index, amount, source, overridden')
@@ -310,38 +315,21 @@ export function useBudgetGuide(
         existingEntries,
       });
 
-      const { error: deleteError } = await supabase
-        .from('budget_entries')
-        .delete()
-        .eq('budget_id', draft.id)
-        .eq('overridden', false);
-      if (deleteError) throw deleteError;
-
-      const toInsert = computed
-        .filter(e => !e.overridden)
-        .map(e => ({
-          budget_id: draft.id,
-          konto: e.konto,
-          month_index: e.month_index,
-          amount: e.amount,
-          source: e.source,
-          overridden: false,
-        }));
-
-      for (let i = 0; i < toInsert.length; i += 50) {
-        const { error } = await supabase
-          .from('budget_entries')
-          .upsert(toInsert.slice(i, i + 50), { onConflict: 'budget_id,konto,month_index' });
-        if (error) throw error;
-      }
+      const { error } = await supabase.rpc('budget_replace_entries', {
+        _id: draft.id,
+        _entries: computed.filter(e => !e.overridden) as unknown as Json,
+      });
+      if (error) throw error;
     }
     qc.invalidateQueries({ queryKey: ['db_budget'] });
     qc.invalidateQueries({ queryKey: ['db_budgets'] });
+    qc.invalidateQueries({ queryKey: ['comparison_entries'] });
+    qc.invalidateQueries({ queryKey: ['year_liquidity_entries'] });
   }, [allTxns, qc]);
 
   const appliedFeedRef = useRef('');
   useEffect(() => {
-    if (!tilbudFeed.data || loadingKnownJobs || loadingDrivers || loadingDrafts || loadingCosts || loadingSalaries || drafts.length === 0) return;
+    if (readOnly || !tilbudFeed.data || loadingKnownJobs || loadingDrivers || loadingDrafts || loadingCosts || loadingSalaries || drafts.length === 0) return;
     const revision = `${year}:${tilbudFeed.dataUpdatedAt}`;
     if (appliedFeedRef.current === revision) return;
     appliedFeedRef.current = revision;
@@ -354,7 +342,7 @@ export function useBudgetGuide(
         current.knownJobs.find(j => j.source === 'tilbud' && j.source_id === offer.id)));
       const missing = current.knownJobs.filter(j => j.source === 'tilbud' && !offerIds.has(j.source_id))
         .map(j => ({ ...j, missing_from_feed: true }));
-      const nextKnownJobs = [...pipeline, ...offers, ...missing].map(j => ({ ...j, id: j.id || crypto.randomUUID() }));
+      const nextKnownJobs = [...pipeline, ...offers, ...missing].map(j => ({ ...j, budget_id: scopeId, id: j.id || crypto.randomUUID() }));
       const nextDrivers = current.drivers.map(driver => {
         const avg = feed.scope_averages.find(a => a.scope === driver.type && a.count > 0);
         return driver.price === 0 && avg ? { ...driver, price: avg.average_total_dkk } : driver;
@@ -369,17 +357,19 @@ export function useBudgetGuide(
         if (error) throw error;
       }
       latestRef.current = { ...current, knownJobs: nextKnownJobs, drivers: nextDrivers };
-      qc.setQueryData(['guide_known_jobs', year], nextKnownJobs);
-      qc.setQueryData(['guide_drivers', year], nextDrivers);
+      qc.setQueryData(['guide_known_jobs', year, scopeId], nextKnownJobs);
+      qc.setQueryData(['guide_drivers', year, scopeId], nextDrivers);
       await syncDraftEntries({ targetDrafts: current.drafts, costRules: current.costRules, salaries: current.salaries,
         drivers: nextDrivers, knownJobs: nextKnownJobs, settings: current.settings });
     }).catch(() => {
       appliedFeedRef.current = '';
       toast.error('FraimeWorks: Tilbuddene blev hentet, men budgettet kunne ikke opdateres. Prøv Hent tilbud igen.');
     });
-  }, [tilbudFeed.data, tilbudFeed.dataUpdatedAt, year, loadingKnownJobs, loadingDrivers, loadingDrafts, loadingCosts, loadingSalaries, drafts.length, enqueue, qc, syncDraftEntries]);
+  }, [tilbudFeed.data, tilbudFeed.dataUpdatedAt, year, loadingKnownJobs, loadingDrivers, loadingDrafts, loadingCosts, loadingSalaries, drafts.length, enqueue, qc, syncDraftEntries, readOnly, scopeId]);
 
   const startOrOpenDrafts = useCallback(async () => {
+    if (year <= 2026 || readOnly && versions.length > 0) return;
+    if (scopeId) return;
     let currentDrafts = drafts;
     if (currentDrafts.length === 0) {
       const toCreate = SCENARIOS.map(s => ({
@@ -483,18 +473,19 @@ export function useBudgetGuide(
       settings: currentDrafts.length > 0 && drafts.length === 0 ? DEFAULT_BUDGET_SETTINGS : settings,
     });
     qc.invalidateQueries({ queryKey: ['guide_drafts', year] });
-    qc.invalidateQueries({ queryKey: ['guide_cost_rules', year] });
-    qc.invalidateQueries({ queryKey: ['guide_salaries', year] });
-    qc.invalidateQueries({ queryKey: ['guide_drivers', year] });
-    qc.invalidateQueries({ queryKey: ['guide_known_jobs', year] });
-  }, [drafts, costRules, salaries, drivers, storedKnownJobs, knownJobs, yearPipelineJobs, year, plRows, allTxns, budget2026, futureExpenses, settings, syncDraftEntries, qc]);
+    qc.invalidateQueries({ queryKey: ['guide_cost_rules', year, scopeId] });
+    qc.invalidateQueries({ queryKey: ['guide_salaries', year, scopeId] });
+    qc.invalidateQueries({ queryKey: ['guide_drivers', year, scopeId] });
+    qc.invalidateQueries({ queryKey: ['guide_known_jobs', year, scopeId] });
+  }, [drafts, costRules, salaries, drivers, storedKnownJobs, knownJobs, yearPipelineJobs, year, plRows, allTxns, budget2026, futureExpenses, settings, syncDraftEntries, qc, readOnly, scopeId, versions]);
 
   const updateSettings = useCallback((patch: Partial<BudgetGuideSettings>) => {
+    if (readOnly) return Promise.resolve();
     const current = latestRef.current;
     const nextSettings = { ...current.settings, ...patch };
     const nextDrafts = current.drafts.map(d => ({ ...d, settings: nextSettings as unknown as Json }));
     latestRef.current = { ...current, settings: nextSettings, drafts: nextDrafts };
-    qc.setQueryData(['guide_drafts', year], nextDrafts);
+    qc.setQueryData(['guide_drafts', year], (prev: BudgetVersion[] | undefined) => (prev ?? []).map(b => nextDrafts.find(d => d.id === b.id) ?? b));
     return enqueue(async () => {
       for (const d of nextDrafts) {
         const { error } = await supabase
@@ -512,7 +503,7 @@ export function useBudgetGuide(
         settings: nextSettings,
       });
     });
-  }, [year, syncDraftEntries, qc, enqueue]);
+  }, [year, syncDraftEntries, qc, enqueue, readOnly, scopeId]);
 
   const updatePriceIncreasePct = useCallback(
     (priceIncreasePct: number) => updateSettings({ priceIncreasePct }),
@@ -520,12 +511,13 @@ export function useBudgetGuide(
   );
 
   const updateCostRule = useCallback((rule: CostRule) => {
+    if (readOnly) return Promise.resolve();
     const ruleId = rule.id;
     if (!ruleId) return Promise.resolve();
     const current = latestRef.current;
     const nextRules = current.costRules.map(r => (r.id === rule.id ? rule : r));
     latestRef.current = { ...current, costRules: nextRules };
-    qc.setQueryData(['guide_cost_rules', year], nextRules);
+    qc.setQueryData(['guide_cost_rules', year, scopeId], nextRules);
     return enqueue(async () => {
       const { error } = await supabase
         .from('budget_cost_rules')
@@ -547,15 +539,16 @@ export function useBudgetGuide(
         settings: current.settings,
       });
     });
-  }, [year, syncDraftEntries, qc, enqueue]);
+  }, [year, syncDraftEntries, qc, enqueue, readOnly, scopeId]);
 
   const updateDriver = useCallback((driver: BudgetDriver) => {
+    if (readOnly) return Promise.resolve();
     const driverId = driver.id;
     if (!driverId) return Promise.resolve();
     const current = latestRef.current;
     const nextDrivers = current.drivers.map(d => d.id === driver.id ? driver : d);
     latestRef.current = { ...current, drivers: nextDrivers };
-    qc.setQueryData(['guide_drivers', year], nextDrivers);
+    qc.setQueryData(['guide_drivers', year, scopeId], nextDrivers);
     return enqueue(async () => {
       const { error } = await supabase
         .from('budget_drivers')
@@ -579,11 +572,12 @@ export function useBudgetGuide(
         settings: current.settings,
       });
     });
-  }, [year, syncDraftEntries, qc, enqueue]);
+  }, [year, syncDraftEntries, qc, enqueue, readOnly, scopeId]);
 
   const updateKnownJob = useCallback((job: KnownJob) => {
+    if (readOnly) return Promise.resolve();
     const isNew = !job.id;
-    const jobToSave = { ...job, id: job.id || crypto.randomUUID() };
+    const jobToSave = { ...job, budget_id: scopeId, id: job.id || crypto.randomUUID() };
     const current = latestRef.current;
     const matches = (j: KnownJob) => j.source === jobToSave.source && j.source_id === jobToSave.source_id;
     const nextKnownJobs = current.knownJobs.some(matches)
@@ -593,7 +587,7 @@ export function useBudgetGuide(
       ? storedKnownJobs.map(j => matches(j) ? jobToSave : j)
       : [...storedKnownJobs, jobToSave];
     latestRef.current = { ...current, knownJobs: nextKnownJobs };
-    qc.setQueryData(['guide_known_jobs', year], nextStored);
+    qc.setQueryData(['guide_known_jobs', year, scopeId], nextStored);
     return enqueue(async () => {
       if (isNew) {
         const { error } = await supabase
@@ -630,14 +624,15 @@ export function useBudgetGuide(
         settings: current.settings,
       });
     });
-  }, [storedKnownJobs, year, syncDraftEntries, qc, enqueue]);
+  }, [storedKnownJobs, year, syncDraftEntries, qc, enqueue, readOnly, scopeId]);
 
   const addSalary = useCallback(() => {
+    if (readOnly) return Promise.resolve();
     const current = latestRef.current;
     const added: SalaryRule = {
       id: crypto.randomUUID(),
       year,
-      budget_id: null,
+      budget_id: scopeId,
       person: 'Ny medarbejder',
       konto: 2210,
       monthly_amount: 0,
@@ -646,7 +641,7 @@ export function useBudgetGuide(
     };
     const nextSalaries = [...current.salaries, added];
     latestRef.current = { ...current, salaries: nextSalaries };
-    qc.setQueryData(['guide_salaries', year], nextSalaries);
+    qc.setQueryData(['guide_salaries', year, scopeId], nextSalaries);
     return enqueue(async () => {
       const { error } = await supabase.from('budget_salaries').insert(added);
       if (error) throw error;
@@ -659,15 +654,16 @@ export function useBudgetGuide(
         settings: current.settings,
       });
     });
-  }, [year, syncDraftEntries, qc, enqueue]);
+  }, [year, syncDraftEntries, qc, enqueue, readOnly, scopeId]);
 
   const updateSalary = useCallback((row: SalaryRule) => {
+    if (readOnly) return Promise.resolve();
     const salaryId = row.id;
     if (!salaryId) return Promise.resolve();
     const current = latestRef.current;
     const nextSalaries = current.salaries.map(s => (s.id === row.id ? row : s));
     latestRef.current = { ...current, salaries: nextSalaries };
-    qc.setQueryData(['guide_salaries', year], nextSalaries);
+    qc.setQueryData(['guide_salaries', year, scopeId], nextSalaries);
     return enqueue(async () => {
       const { error } = await supabase
         .from('budget_salaries')
@@ -690,13 +686,14 @@ export function useBudgetGuide(
         settings: current.settings,
       });
     });
-  }, [year, syncDraftEntries, qc, enqueue]);
+  }, [year, syncDraftEntries, qc, enqueue, readOnly, scopeId]);
 
   const deleteSalary = useCallback((id: string) => {
+    if (readOnly) return Promise.resolve();
     const current = latestRef.current;
     const nextSalaries = current.salaries.filter(s => s.id !== id);
     latestRef.current = { ...current, salaries: nextSalaries };
-    qc.setQueryData(['guide_salaries', year], nextSalaries);
+    qc.setQueryData(['guide_salaries', year, scopeId], nextSalaries);
     return enqueue(async () => {
       const { error } = await supabase.from('budget_salaries').delete().eq('id', id);
       if (error) throw error;
@@ -709,10 +706,10 @@ export function useBudgetGuide(
         settings: current.settings,
       });
     });
-  }, [year, syncDraftEntries, qc, enqueue]);
+  }, [year, syncDraftEntries, qc, enqueue, readOnly, scopeId]);
 
   return {
-    drafts,
+    drafts, versions, viewBudget, readOnly, scopeId, flush: () => queueRef.current,
     costRules,
     salaries,
     drivers,

@@ -64,6 +64,27 @@
       "when": 1795801164802,
       "tag": "0008_persist_offer_feed_state",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795801996345,
+      "tag": "0009_budget_approval_versions",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795802387131,
+      "tag": "0010_atomic_budget_entry_regeneration",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795802863468,
+      "tag": "0011_round_budget_tax_instalments",
+      "breakpoints": true
     }
   ]
 }

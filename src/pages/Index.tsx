@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import logo from '@/assets/logo.png';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { useDbState } from '@/hooks/use-db-state';
+import { computeVersionedPL } from '@/lib/budget-comparison';
 import { computePL, getRevenueAccounts } from '@/lib/budget-utils';
 import OverblikTab from '@/components/budget/OverblikTab';
 import ResultatTab from '@/components/budget/ResultatTab';
@@ -51,6 +52,7 @@ export default function Index() {
       base[Number(k)] = [...base[Number(k)]];
     }
 
+    if (state.usesVersionedBudget) return base;
     if (state.budgetMode === 'dynamic') {
       // Rolling forecast: only add pipeline (no future expenses)
       pipelineJobs.forEach(job => {
@@ -77,12 +79,12 @@ export default function Index() {
     }
 
     return base;
-  }, [state.activeBudget, state.budgetMode, pipelineJobs, futureExpensesBudget, state.selectedYear]);
+  }, [state.activeBudget, state.budgetMode, pipelineJobs, futureExpensesBudget, state.selectedYear, state.usesVersionedBudget]);
 
   // Recompute PL with merged budget
   const mergedPL = useMemo(() => {
-    return computePL(state.realized, mergedBudget, state.activePL);
-  }, [state.realized, mergedBudget, state.activePL]);
+    return state.usesVersionedBudget ? computeVersionedPL(state.realized, mergedBudget, state.activePL) : computePL(state.realized, mergedBudget, state.activePL);
+  }, [state.realized, mergedBudget, state.activePL, state.usesVersionedBudget]);
 
   if (state.isLoading) {
     return (
@@ -98,7 +100,7 @@ export default function Index() {
   return (
     <div className="min-h-screen bg-background">
       <header className="border-b bg-card px-4 sm:px-6 py-4">
-        <div className="max-w-[1600px] mx-auto flex items-center justify-between">
+        <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <a href="#" onClick={(e) => { e.preventDefault(); setTab('overblik'); }} className="cursor-pointer"><img src={logo} alt="FraimeWorks" className="h-8" /></a>
             <p className="text-xs text-muted-foreground hidden sm:inline">Budget & regnskab</p>
@@ -129,7 +131,7 @@ export default function Index() {
 
       <main className="max-w-[1600px] mx-auto px-4 sm:px-6 py-6">
         <Tabs value={tab} onValueChange={setTab}>
-          <TabsList className="mb-6">
+          <TabsList className="mb-6 flex h-auto flex-wrap justify-start">
             <TabsTrigger value="overblik" className="gap-1.5"><BarChart3 className="h-3.5 w-3.5" />Overblik</TabsTrigger>
             <TabsTrigger value="resultat" className="gap-1.5"><Table className="h-3.5 w-3.5" />Resultatopgørelse</TabsTrigger>
             <TabsTrigger value="guide" className="gap-1.5"><Sparkles className="h-3.5 w-3.5" />Budget {state.selectedYear}</TabsTrigger>
@@ -145,13 +147,13 @@ export default function Index() {
               momsBetalt={state.momsBetalt} bskat={state.bskat}
               andenGeld={state.andenGeld} skatPct={state.skatPct}
               virksomhedstype={state.virksomhedstype}
-              year={state.selectedYear} hasBudget={state.hasBudget} isDraft={state.isDraftBudget} onOpenGuide={() => setTab('guide')} />
+              originalPL={state.originalPL} revisedPL={state.revisedPL} year={state.selectedYear} hasBudget={state.hasBudget} isDraft={state.isDraftBudget} onOpenGuide={() => setTab('guide')} />
           </TabsContent>
           <TabsContent value="resultat">
             <ResultatTab pl={mergedPL} nReal={state.nReal} setNReal={state.setNReal} budget={mergedBudget} setBudget={state.setBudget} budgetMode={state.budgetMode} setBudgetMode={state.setBudgetMode} activePL={state.activePL}
-              txns={state.yearTxns} pipelineJobs={pipelineJobs} futureExpenses={activeExpenses} futureExpensesBudget={futureExpensesBudget}
-              momsBetalt={state.momsBetalt} bskat={state.bskat} andenGeld={state.andenGeld} liquidityConfig={state.liquidityConfig}
-              year={state.selectedYear} hasBudget={state.hasBudget} isDraft={state.isDraftBudget} onOpenGuide={() => setTab('guide')} />
+              txns={state.yearTxns} pipelineJobs={pipelineJobs} futureExpenses={activeExpenses} futureExpensesBudget={state.usesVersionedBudget ? {} : futureExpensesBudget} locked={state.activeBudgetRow?.status !== 'kladde' || state.activeBudgetRow?.frozen || state.activeBudgetRow?.is_reference}
+              momsBetalt={state.momsBetalt} bskat={state.bskat} andenGeld={state.andenGeld} liquidityConfig={state.yearLiquidityConfig} budgetMomsPayments={state.budgetMomsPayments} projectedMomsPayments={state.projectedMomsPayments}
+              originalPL={state.originalPL} revisedPL={state.revisedPL} year={state.selectedYear} hasBudget={state.hasBudget} isDraft={state.isDraftBudget} onOpenGuide={() => setTab('guide')} />
           </TabsContent>
           <TabsContent value="guide">
             <BudgetGuideTab
@@ -162,6 +164,7 @@ export default function Index() {
               allTxns={state.txns}
               futureExpenses={activeExpenses}
               pipelineJobs={pipelineJobs}
+              liquidityConfig={state.liquidityConfig} bskat={state.allBskat} momsBetalt={state.momsBetalt} skatPct={state.skatPct} nReal={state.nReal} andenGeld={state.andenGeld}
             />
           </TabsContent>
           <TabsContent value="pipeline">

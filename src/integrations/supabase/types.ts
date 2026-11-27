@@ -21,6 +21,7 @@ export type Database = {
           betalt_dato: string | null
           forfald: string | null
           id: number
+          year: number
         }
         Insert: {
           belob?: number
@@ -28,6 +29,7 @@ export type Database = {
           betalt_dato?: string | null
           forfald?: string | null
           id: number
+          year?: number
         }
         Update: {
           belob?: number
@@ -35,6 +37,7 @@ export type Database = {
           betalt_dato?: string | null
           forfald?: string | null
           id?: number
+          year?: number
         }
         Relationships: []
       }
@@ -301,11 +304,16 @@ export type Database = {
         Row: {
           approvals: Json
           created_at: string
+          financial_context: Json
+          frozen: boolean
           id: string
           is_active: boolean
+          is_reference: boolean
           name: string
           parent_id: string | null
+          rule_snapshot: Json
           scenario: string
+          selected_for_approval: boolean
           settings: Json
           status: string
           updated_at: string
@@ -315,11 +323,16 @@ export type Database = {
         Insert: {
           approvals?: Json
           created_at?: string
+          financial_context?: Json
+          frozen?: boolean
           id?: string
           is_active?: boolean
+          is_reference?: boolean
           name: string
           parent_id?: string | null
+          rule_snapshot?: Json
           scenario: string
+          selected_for_approval?: boolean
           settings?: Json
           status?: string
           updated_at?: string
@@ -329,11 +342,16 @@ export type Database = {
         Update: {
           approvals?: Json
           created_at?: string
+          financial_context?: Json
+          frozen?: boolean
           id?: string
           is_active?: boolean
+          is_reference?: boolean
           name?: string
           parent_id?: string | null
+          rule_snapshot?: Json
           scenario?: string
+          selected_for_approval?: boolean
           settings?: Json
           status?: string
           updated_at?: string
@@ -1020,6 +1038,20 @@ export type Database = {
           name: string
         }[]
       }
+      budget_lifecycle: {
+        Args: { _action: string; _context?: Json; _id: string }
+        Returns: string
+      }
+      budget_replace_entries: {
+        Args: { _entries: Json; _id: string }
+        Returns: undefined
+      }
+      budget_rules_snapshot: {
+        Args: { _budget: string; _year: number }
+        Returns: Json
+      }
+      budget_set_approvers: { Args: { _users: string[] }; Returns: undefined }
+      budget_transfer_tax: { Args: { _id: string }; Returns: undefined }
       economic_apply_replace: { Args: { _run: string }; Returns: Json }
       economic_compare: { Args: { _run: string }; Returns: Json }
       economic_link_map: {

@@ -8,6 +8,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { CellWithTooltip } from '@/components/budget/CellWithTooltip';
 import type { FutureExpense } from '@/hooks/use-future-expenses';
 import CommentButton from '@/components/CommentButton';
+import BudgetRevisionFollowUp from './BudgetRevisionFollowUp';
 
 interface Props {
   pl: Record<string | number, PLValues>;
@@ -26,10 +27,12 @@ interface Props {
   bskat?: BskatRate[];
   andenGeld?: number;
   liquidityConfig?: LiquidityConfig;
+  budgetMomsPayments?: number[]; projectedMomsPayments?: number[];
   year: number;
   hasBudget: boolean;
   isDraft?: boolean;
   onOpenGuide?: () => void;
+  locked?: boolean; originalPL?: Record<string|number,PLValues>; revisedPL?: Record<string|number,PLValues>;
 }
 
 function Cell({ v, realized, dimmed }: { v: number; realized?: boolean; dimmed?: boolean }) {
@@ -107,7 +110,7 @@ function FixedBudgetCell({ budgetValue, futureValue, dimmed, isExpense, onSave }
   return <EditableBudgetCell value={budgetValue} dimmed={dimmed} isExpense={isExpense} onSave={onSave} />;
 }
 
-export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, budgetMode, setBudgetMode, activePL, txns = [], pipelineJobs = [], futureExpenses = [], futureExpensesBudget = {}, momsBetalt = [0,0,0,0], bskat = [], andenGeld = 0, liquidityConfig, year, hasBudget, isDraft, onOpenGuide }: Props) {
+export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, budgetMode, setBudgetMode, activePL, txns = [], pipelineJobs = [], futureExpenses = [], futureExpensesBudget = {}, momsBetalt = [0,0,0,0], bskat = [], andenGeld = 0, liquidityConfig, year, hasBudget, isDraft, onOpenGuide, locked, originalPL, revisedPL, budgetMomsPayments, projectedMomsPayments }: Props) {
   const isDynamic = budgetMode === 'dynamic';
 
   // Determine which accounts are revenue (positive convention) vs expense (negative convention)
@@ -126,6 +129,7 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
   const toggleSec = (lbl: string) => setCollapsedSecs(p => ({ ...p, [lbl]: !p[lbl] }));
 
   const updateBudget = (nr: number, monthIdx: number, value: number) => {
+    if (locked) return;
     setBudget(prev => {
       const arr = prev[nr] ? [...prev[nr]] : new Array(12).fill(0);
       arr[monthIdx] = value;
@@ -144,8 +148,8 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
     const secs = new Set<string>();
     let curS: string | null = null;
     for (const row of plForDisplay) {
-      if (row.t === 'sec') curS = row.lbl!;
-      if (row.t === 'acct' && curS && hasAnyData(row.nr!)) secs.add(curS);
+      if (row.t === 'sec') curS = (row.lbl ?? '');
+      if (row.t === 'acct' && curS && hasAnyData(row.nr ?? 0)) secs.add(curS);
     }
     return secs;
   }, [showZero, plForDisplay, pl]);
@@ -158,27 +162,29 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
         return <tr key={`sp-${idx}`} className="h-3" />;
       }
       if (row.t === 'sec') {
-        curSec = row.lbl!;
+        curSec = (row.lbl ?? '');
         if (!showZero && visibleSections && !visibleSections.has(curSec)) return null;
         return (
-          <tr key={`sec-${idx}`} className="cursor-pointer hover:bg-secondary/50" onClick={() => toggleSec(row.lbl!)}>
+          <tr key={`sec-${idx}`} className="cursor-pointer hover:bg-secondary/50" onClick={() => toggleSec((row.lbl ?? ''))}>
             <td className="sticky left-0 z-20 bg-card px-2 py-2 font-semibold text-xs uppercase tracking-wide text-muted-foreground" />
             <td className="sticky left-[48px] z-20 bg-card px-2 py-2 font-semibold text-xs uppercase tracking-wide text-muted-foreground border-r border-border/30">
-              {collapsedSecs[row.lbl!] ? '▶' : '▼'} {row.lbl}
+              {collapsedSecs[(row.lbl ?? '')] ? '▶' : '▼'} {row.lbl}
             </td>
             <td colSpan={29} />
           </tr>
         );
       }
-      if (collapsedSecs[curSec!]) return null;
+      if (collapsedSecs[(curSec ?? '')]) return null;
 
       if (row.t === 'acct') {
-        if (!showZero && !hasAnyData(row.nr!)) return null;
-        const v = pl[row.nr!];
+        if (row.nr == null) return null;
+        const nr = row.nr;
+        if (!showZero && !hasAnyData(row.nr ?? 0)) return null;
+        const v = pl[nr];
         const ytdR = v ? sumArr(v.r, 0, nReal - 1) : 0;
         const ytdB = v ? sumArr(v.b, 0, nReal - 1) : 0;
         const yrB = v ? sumArr(v.b) : 0;
-        const proj = nReal > 0 ? ytdR * 12 / nReal : yrB;
+        const proj = year > 2026 ? ytdR + (v ? sumArr(v.b, nReal, 11) : 0) : nReal > 0 ? ytdR * 12 / nReal : yrB;
         return (
           <tr key={row.nr} className="hover:bg-secondary/30 border-b border-border/30">
             <td className="px-2 py-1 text-xs text-muted-foreground tabular-nums w-12 sticky left-0 z-20 bg-card">
@@ -191,18 +197,18 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
             {Array.from({ length: 12 }, (_, i) => [
               <CellWithTooltip key={`r-${i}`} value={v?.r[i] || 0} realized dimmed={i >= nReal}
                 accountNr={row.nr} monthIndex={i} txns={txns} plRows={activePL} />,
-              isDynamic ? (
+              isDynamic || locked ? (
                 <CellWithTooltip key={`b-${i}`} value={v?.b[i] || 0} dimmed={i >= nReal}
                   accountNr={row.nr} monthIndex={i} pipelineJobs={pipelineJobs} futureExpenses={futureExpenses}
-                  budgetBase={budget[row.nr!]?.[i] || 0} />
+                  budgetBase={budget[nr]?.[i] || 0} />
               ) : (
                 <FixedBudgetCell
                   key={`b-${i}`}
                   budgetValue={v?.b[i] || 0}
-                  futureValue={futureExpensesBudget[row.nr!]?.[i] || 0}
+                  futureValue={futureExpensesBudget[nr]?.[i] || 0}
                   dimmed={i >= nReal}
-                  isExpense={isExpenseAccount(row.nr!)}
-                  onSave={(val) => updateBudget(row.nr!, i, val)}
+                  isExpense={isExpenseAccount(nr)}
+                  onSave={(val) => updateBudget(nr, i, val)}
                 />
               ),
             ])}
@@ -211,6 +217,7 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
             <td className={`px-2 py-1 text-right text-xs tabular-nums font-medium ${ytdR - ytdB >= 0 ? 'text-[hsl(var(--budget-positive))]' : 'text-destructive'}`}>{fmt(ytdR - ytdB)}</td>
             <Cell v={proj} realized />
             <Cell v={yrB} />
+            {originalPL && <><Cell v={sumArr(originalPL[row.nr ?? 0]?.b ?? [])}/><Cell v={sumArr(revisedPL?.[row.nr ?? 0]?.b ?? [])}/></>}
           </tr>
         );
       }
@@ -219,7 +226,7 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
       const isRes = row.t === 'res';
       const isTotal = row.t === 'total';
       if (isTotal || isRes || isFinal) {
-        const v = pl[row.id!];
+        const v = pl[row.id ?? ''];
         if (!v) return null;
         if (!showZero) {
           const hasData = v.r.some(x => x !== 0) || v.b.some(x => x !== 0);
@@ -228,7 +235,7 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
         const ytdR = sumArr(v.r, 0, nReal - 1);
         const ytdB = sumArr(v.b, 0, nReal - 1);
         const yrB = sumArr(v.b);
-        const proj = nReal > 0 ? ytdR * 12 / nReal : yrB;
+        const proj = year > 2026 ? ytdR + (v ? sumArr(v.b, nReal, 11) : 0) : nReal > 0 ? ytdR * 12 / nReal : yrB;
         const stickyBg = isFinal ? 'bg-[hsl(210,20%,93%)]' : isRes ? 'bg-[hsl(142,30%,95%)]' : 'bg-[hsl(210,20%,95%)]';
         const bgClass = isFinal ? 'bg-primary/10 font-bold' : isRes ? 'bg-[hsl(var(--budget-positive))]/5 font-semibold' : 'bg-secondary/50 font-medium';
         return (
@@ -251,20 +258,21 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
             <td className={`px-2 py-1.5 text-right text-xs tabular-nums font-medium ${ytdR - ytdB >= 0 ? 'text-[hsl(var(--budget-positive))]' : 'text-destructive'}`}>{fmt(ytdR - ytdB)}</td>
             <td className={`px-2 py-1.5 text-right text-xs tabular-nums ${proj >= 0 ? 'text-[hsl(var(--budget-positive))]' : 'text-destructive'}`}>{fmt(proj)}</td>
             <td className="px-2 py-1.5 text-right text-xs tabular-nums text-foreground/60">{fmt(yrB)}</td>
+            {originalPL && <><Cell v={sumArr(originalPL[row.id ?? '']?.b ?? [])}/><Cell v={sumArr(revisedPL?.[row.id ?? '']?.b ?? [])}/></>}
           </tr>
         );
       }
       return null;
     });
-  }, [pl, nReal, showZero, collapsedSecs, budget, plForDisplay, visibleSections]);
+  }, [pl, nReal, showZero, collapsedSecs, budget, plForDisplay, visibleSections, locked, originalPL, revisedPL, year, txns, activePL]);
 
   const liquidityRows = useMemo(() => {
     if (!liquidityConfig) return [];
     return computeLiquiditySection({
       pl, plRows: activePL, txns, momsBetalt, bskat, andenGeld,
-      config: liquidityConfig, nReal, year,
+      config: liquidityConfig, nReal, year, budgetMomsPayments, projectedMomsPayments,
     });
-  }, [pl, activePL, txns, momsBetalt, bskat, andenGeld, liquidityConfig, nReal, year]);
+  }, [pl, activePL, txns, momsBetalt, bskat, andenGeld, liquidityConfig, nReal, year, budgetMomsPayments, projectedMomsPayments]);
 
   const liqCollapsed = collapsedSecs['__liq__'];
   const liqSection = useMemo(() => {
@@ -311,11 +319,12 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
             : <td className="px-2 py-1 text-right text-xs tabular-nums text-muted-foreground">–</td>}
           <Cell v={proj} realized />
           <Cell v={yrB} />
+          {originalPL && <><td/><td/></>}
         </tr>
       );
     });
     return nodes;
-  }, [liquidityRows, liqCollapsed, nReal]);
+  }, [liquidityRows, liqCollapsed, nReal, originalPL]);
 
   if (!hasBudget) {
     return (
@@ -330,6 +339,8 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
 
   return (
     <div className="space-y-4">
+      {locked && <div className="border rounded-lg px-4 py-2 text-xs flex items-center gap-2"><Badge variant="secondary">Låst budget</Badge><Button variant="ghost" size="sm" onClick={onOpenGuide}>Åbn budgetguide</Button></div>}
+      <BudgetRevisionFollowUp pl={pl} originalPL={originalPL} revisedPL={revisedPL}/>
       {isDraft && (
         <div className="flex items-center gap-2 rounded-lg border bg-muted/40 px-4 py-2 text-xs">
           <Badge variant="secondary">Kladde</Badge>
@@ -341,6 +352,7 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
         <div className="flex items-center gap-2">
           <span className="text-sm text-muted-foreground">Realiserede måneder:</span>
           <select value={nReal} onChange={e => setNReal(Number(e.target.value))} className="text-sm font-semibold text-primary bg-transparent border border-border rounded px-2 py-1 cursor-pointer">
+            {nReal === 0 && <option value={0}>0 (ingen realiserede måneder)</option>}
             {Array.from({ length: 12 }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1} ({MONTHS_FULL[i]})</option>)}
           </select>
         </div>
@@ -357,7 +369,7 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
         </div>
         <div className="flex items-center gap-3 text-xs">
           <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-primary inline-block" />Realiseret</span>
-          <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-muted-foreground/30 inline-block" />{isDynamic ? 'Dynamisk budget' : 'Budget (klik for redigering)'}</span>
+          <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-muted-foreground/30 inline-block" />{isDynamic ? 'Dynamisk budget' : locked ? 'Budget (låst)' : 'Budget (klik for redigering)'}</span>
           <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-destructive inline-block" />Afvigelse</span>
         </div>
       </div>
@@ -377,6 +389,7 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
               <th className="px-2 py-2 text-center text-xs font-semibold">Afv.</th>
               <th className="px-2 py-2 text-center text-xs font-semibold">Proj.</th>
               <th className="px-2 py-2 text-center text-xs font-semibold">Budget</th>
+              {originalPL && <><th className="px-2 py-2 text-center text-xs font-semibold">Oprindeligt budget</th><th className="px-2 py-2 text-center text-xs font-semibold">Revideret budget</th></>}
             </tr>
             <tr className="border-b text-[10px] text-muted-foreground">
               <th className="sticky left-0 z-30 bg-card" />
@@ -390,6 +403,7 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
               <th className="px-1 py-0.5 text-center">Diff</th>
               <th className="px-1 py-0.5 text-center">Proj.</th>
               <th className="px-1 py-0.5 text-center">Budget</th>
+              {originalPL && <><th/><th/></>}
             </tr>
           </thead>
           <tbody>{rows}{liqSection}</tbody>

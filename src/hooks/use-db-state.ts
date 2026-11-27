@@ -6,6 +6,8 @@ import {
   INIT_LIQUIDITY_CONFIG,
   type Transaction, type BskatRate, type PLRow, type LiquidityConfig, YEAR,
 } from '@/data/budget-constants';
+import { openingForYear, computeVersionedPL, quarterlyVat, vatPayments, type BudgetVersion } from '@/lib/budget-comparison';
+import type { GuideEntry } from '@/lib/budget-guide';
 import { computeRealized, computePL, computeDynamicBudget } from '@/lib/budget-utils';
 
 // ─── helpers ───────────────────────────────────────────────────────
@@ -328,7 +330,7 @@ export function useDbState() {
   });
 
   const setBudget: React.Dispatch<React.SetStateAction<Record<number, number[]>>> = useCallback((action) => {
-    if (!activeBudgetRow) return;
+    if (!activeBudgetRow || activeBudgetRow.status !== 'kladde' || activeBudgetRow.frozen || activeBudgetRow.is_reference) return;
     const budgetId = activeBudgetRow.id;
     const markOverridden = activeBudgetRow.status === 'kladde';
     const qKey = ['db_budget', budgetId];
@@ -342,7 +344,7 @@ export function useDbState() {
       }
       const nextMap = new Map<string, number>();
       for (const [k, arr] of Object.entries(newBudget)) {
-        arr.forEach((v, i) => { if (v !== 0) nextMap.set(`${k}:${i}`, v); });
+        arr.forEach((v, i) => { if (v !== 0 || markOverridden && (prev[k]?.[i] ?? 0) !== v) nextMap.set(`${k}:${i}`, v); });
       }
       const toUpsert: { budget_id: string; konto: number; month_index: number; amount: number; source?: string; overridden?: boolean }[] = [];
       for (const [key, v] of nextMap) {
@@ -407,7 +409,8 @@ export function useDbState() {
     })();
   }, [qc]);
 
-  const nReal = (settings?.n_real ?? 2) as number;
+  const currentYear = new Date().getFullYear();
+  const nReal = selectedYear === 2026 || selectedYear === currentYear ? Number(settings?.n_real ?? 2) : selectedYear > currentYear ? 0 : 12;
   const skatPct = (settings?.skat_pct ?? 22) as number;
   const budgetMode = (settings?.budget_mode ?? 'fixed') as 'fixed' | 'dynamic';
   const virksomhedstype = (settings?.virksomhedstype ?? 'personlig') as 'personlig' | 'selskab';
@@ -427,7 +430,7 @@ export function useDbState() {
   const setLiquidityConfig = useCallback((v: LiquidityConfig) => updateSetting('liquidity_config', v), [updateSetting]);
 
   // ── B-skat ──
-  const { data: bskat = INIT_BSKAT } = useQuery({
+  const { data: allBskat = INIT_BSKAT } = useQuery({
     queryKey: ['db_bskat'],
     queryFn: async () => {
       const { data, error } = await supabase.from('bskat_rates').select('*').order('id');
@@ -444,18 +447,20 @@ export function useDbState() {
     enabled: seeded,
   });
 
+  const bskat = selectedYear === 2026 ? allBskat : allBskat.filter(r => Number(r.forfald.slice(-4)) === selectedYear);
+
   const setBskat: React.Dispatch<React.SetStateAction<BskatRate[]>> = useCallback((action) => {
-    const prev = qc.getQueryData(['db_bskat']) as BskatRate[] || INIT_BSKAT;
+    const prev = bskat;
     const newBskat = typeof action === 'function' ? action(prev) : action;
-    qc.setQueryData(['db_bskat'], newBskat);
+    qc.setQueryData(['db_bskat'], selectedYear === 2026 ? newBskat : [...allBskat.filter(r => Number(r.forfald.slice(-4)) !== selectedYear), ...newBskat]);
     (async () => {
       for (const r of newBskat) {
         await supabase.from('bskat_rates').upsert({
-          id: r.id, belob: r.belob, forfald: r.forfald, betalt: r.betalt, betalt_dato: r.betaltDato,
+          id: r.id, year: Number(r.forfald.slice(-4)) || selectedYear, belob: r.belob, forfald: r.forfald, betalt: r.betalt, betalt_dato: r.betaltDato,
         }, { onConflict: 'id' });
       }
     })();
-  }, [qc]);
+  }, [qc, bskat, allBskat, selectedYear]);
 
   // ── Moms ──
   const { data: momsBetalt = [0, 0, 0, 0] } = useQuery({
@@ -485,35 +490,58 @@ export function useDbState() {
   // ── Virksomhedstype change handler ──
   const handleVirksomhedstypeChange = useCallback((type: 'personlig' | 'selskab') => {
     updateSetting('virksomhedstype', type);
-    const prev = (qc.getQueryData(['db_bskat']) as BskatRate[]) || [];
-    const newBskat = type === 'selskab' ? INIT_BSKAT_SELSKAB : INIT_BSKAT;
-    qc.setQueryData(['db_bskat'], newBskat);
-    (async () => {
-      const newIds = new Set(newBskat.map(r => r.id));
-      const toDeleteIds = prev.map(r => r.id).filter(id => !newIds.has(id));
-      try {
-        if (toDeleteIds.length) {
-          await supabase.from('bskat_rates').delete().in('id', toDeleteIds);
-        }
-        for (const r of newBskat) {
-          await supabase.from('bskat_rates').upsert(
-            { id: r.id, belob: r.belob, forfald: r.forfald, betalt: r.betalt, betalt_dato: r.betaltDato },
-            { onConflict: 'id' }
-          );
-        }
-      } finally {
-        qc.invalidateQueries({ queryKey: ['db_bskat'] });
-      }
-    })();
+    if (selectedYear === 2026) {
+      const prev = allBskat.filter(r=>Number(r.forfald.slice(-4))<=2027 && r.id<=10);
+      const newBskat = type === 'selskab' ? INIT_BSKAT_SELSKAB : INIT_BSKAT;
+      qc.setQueryData(['db_bskat'], [...allBskat.filter(r=>r.id>10), ...newBskat]);
+      void (async () => {
+        const ids=new Set(newBskat.map(r=>r.id));
+        const removed=prev.filter(r=>!ids.has(r.id)).map(r=>r.id);
+        try {
+          if(removed.length) await supabase.from('bskat_rates').delete().in('id',removed);
+          for(const r of newBskat) await supabase.from('bskat_rates').upsert({id:r.id,year:Number(r.forfald.slice(-4)),belob:r.belob,forfald:r.forfald,betalt:r.betalt,betalt_dato:r.betaltDato},{onConflict:'id'});
+        } finally {qc.invalidateQueries({queryKey:['db_bskat']});}
+      })();
+    }
     if (type === 'selskab') updateSetting('skat_pct', 22);
-  }, [qc, updateSetting]);
+  }, [qc, updateSetting, selectedYear, allBskat]);
 
   // ── Computed values ──
   const activePL = customPL ?? PL;
   const realized = useMemo(() => computeRealized(yearTxns, selectedYear, activePL), [yearTxns, selectedYear, activePL]);
   const dynamicBudget = useMemo(() => computeDynamicBudget(realized, nReal, activePL), [realized, nReal, activePL]);
-  const activeBudget = budgetMode === 'dynamic' ? dynamicBudget : budget;
+  const usesVersionedBudget = selectedYear > 2026 && hasBudget;
+  const activeBudget = budgetMode === 'dynamic'
+    ? usesVersionedBudget ? Object.fromEntries(activePL.filter(r=>r.nr!=null && (r.t==='acct' || r.t==='bal')).map(r=>{ const k=r.nr ?? 0; return [k,Array.from({length:12},(_,i)=>i<nReal ? (realized[`${k}-${i+1}`] || 0) : (budget[k]?.[i] || 0))]; })) : dynamicBudget
+    : budget;
   const pl = useMemo(() => computePL(realized, activeBudget, activePL), [realized, activeBudget, activePL]);
+
+  const originalBudgetRow = activeBudgetRow?.parent_id ? budgets.filter(b => b.year === selectedYear && ['godkendt','erstattet'].includes(b.status) && !b.is_reference).sort((a,b)=>a.version-b.version)[0] : null;
+  const { data: originalBudget = null } = useQuery({
+    queryKey: ['db_original_budget', originalBudgetRow?.id],
+    enabled: !!originalBudgetRow,
+    queryFn: async () => { if (!originalBudgetRow) return null; const {data,error} = await supabase.from('budget_entries').select('konto,month_index,amount').eq('budget_id',originalBudgetRow.id); if(error) throw error; return entriesToBudget(data ?? []); },
+  });
+  const originalPL = originalBudget ? computeVersionedPL({}, originalBudget, activePL) : undefined;
+  const revisedPL = originalBudget ? computeVersionedPL({}, budget, activePL) : undefined;
+
+  const { data: allBudgetEntries = {} } = useQuery({
+    queryKey: ['year_liquidity_entries', budgets.map(b=>b.id).join(',')], enabled: seeded && selectedYear>2026,
+    queryFn: async () => {
+      const result:Record<string,GuideEntry[]>={};
+      for(let start=0;;start+=1000) {
+        const {data,error}=await supabase.from('budget_entries').select('*').order('id').range(start,start+999);
+        if(error) throw error;
+        for(const r of data ?? []) (result[r.budget_id] ??= []).push({...r,amount:Number(r.amount),source:r.source as GuideEntry['source']});
+        if((data?.length ?? 0)<1000) break;
+      }
+      return result;
+    },
+  });
+  const priorLiquidity = selectedYear>2026 ? openingForYear({year:selectedYear,budgets:budgets as BudgetVersion[],entries:allBudgetEntries,txns,plRows:activePL,config:liquidityConfig,rates:allBskat,momsBetalt,nReal:Number(settings?.n_real ?? 2),andenGeld}) : null;
+  const yearLiquidityConfig = priorLiquidity ? {...liquidityConfig,primoSaldo:priorLiquidity.opening} : liquidityConfig;
+  const budgetMomsPayments = priorLiquidity ? vatPayments(quarterlyVat(pl,activePL,[],selectedYear,0),priorLiquidity.previousVat) : undefined;
+  const projectedMomsPayments = priorLiquidity ? vatPayments(quarterlyVat(pl,activePL,yearTxns,selectedYear,nReal),priorLiquidity.previousVat) : undefined;
 
   const resetAll = useCallback(() => {
     setTxns(INIT_TXN);
@@ -528,17 +556,17 @@ export function useDbState() {
   return {
     txns, yearTxns, setTxns,
     budget, setBudget, activeBudget,
-    budgets, activeBudgetRow, hasBudget, isDraftBudget,
+    budgets, activeBudgetRow, hasBudget, isDraftBudget, originalPL, revisedPL, usesVersionedBudget,
     selectedYear, setSelectedYear, availableYears,
     nReal, setNReal,
     momsBetalt, setMomsBetalt,
-    bskat, setBskat,
+    bskat, allBskat, setBskat,
     andenGeld, setAndenGeld,
     skatPct, setSkatPct,
     budgetMode, setBudgetMode,
     customPL, setCustomPL, activePL,
     virksomhedstype, setVirksomhedstype: handleVirksomhedstypeChange,
-    liquidityConfig, setLiquidityConfig,
+    liquidityConfig, yearLiquidityConfig, budgetMomsPayments, projectedMomsPayments, setLiquidityConfig,
     pl, realized,
     resetAll,
     isLoading: !seeded,

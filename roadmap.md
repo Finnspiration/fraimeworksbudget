@@ -1,7 +1,6 @@
-# Phase 4: Fraimeworkstilbud i budgetguiden
+# Phase 5: comparison, approval and revisions
 
-- [x] Tilføj godkendt server-side feed og udvid kendte opgaver med tilbud/overstyringer/kæder.
-- [x] Implementér tilbudssektion, månedslogik, forsvundne tilbud og pipelinekæder uden dobbelttælling.
-- [x] Brug scope-gennemsnit som prisforslag i Trin 3.
-- [x] Tilføj tests for måneder, scenarie sandsynlighed og linkede pipelineopgaver; bevar 2026-baseline.
-- [x] Deploy og kontrollér flowet, herunder danske fejl ved token/timeout, og gem ændringerne.
+- [x] Scenario key figures, tax proposals, break-even, liquidity and monthly charts.
+- [x] Secure two-person approval, approver settings, locking and version snapshots.
+- [x] Revision creation and original/revised follow-up in Resultat and Overblik.
+- [x] Tests, 2026 baseline, authenticated end-to-end verification and save.

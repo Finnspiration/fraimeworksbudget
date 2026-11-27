@@ -1,0 +1,141 @@
+import type { BskatRate, LiquidityConfig, PLRow, Transaction } from '@/data/budget-constants';
+import { computePL, computeRealized, computeLiquiditySection, computeBudgetMomsPerMonth, computeRealMomsPerMonth, getRevenueAccounts, sumArr } from '@/lib/budget-utils';
+import { computeRevenuePlan, computeGuideEntries, DEFAULT_BUDGET_SETTINGS, type BudgetScenario, type BudgetGuideSettings, type GuideEntry, type CostRule, type SalaryRule, type BudgetDriver, type KnownJob } from './budget-guide';
+
+export interface RuleSnapshot { costRules: CostRule[]; salaries: SalaryRule[]; drivers: BudgetDriver[]; knownJobs: KnownJob[] }
+export interface Approval { user_id: string; at: string }
+export interface BudgetVersion {
+  id: string; year: number; scenario: string; status: string; version: number; parent_id: string | null;
+  name: string; is_active: boolean; frozen: boolean; is_reference: boolean; selected_for_approval: boolean;
+  settings: unknown; approvals: unknown; rule_snapshot: unknown; financial_context: unknown;
+}
+export interface FinancialContext { opening: number; skatPct: number; previousVat: number[]; bufferKr: number }
+export const SCENARIOS: BudgetScenario[] = ['forsigtig', 'forventet', 'ambitiøs'];
+export const SCENARIO_LABELS = { forsigtig: 'Forsigtig', forventet: 'Forventet', ambitiøs: 'Ambitiøs' };
+export const BUSINESS_BREAK_EVEN = 47800;
+export const BUSINESS_THRESHOLD = 60000;
+const months = () => new Array<number>(12).fill(0);
+
+export function isBudgetLocked(b: Pick<BudgetVersion, 'status' | 'frozen' | 'is_reference'>) {
+  return b.status !== 'kladde' || b.frozen || b.is_reference;
+}
+export function hasBothApprovals(approvers: string[], approvals: Approval[]) {
+  return approvers.length === 2 && new Set(approvers).size === 2 && approvers.every(id => approvals.some(a => a.user_id === id));
+}
+export function revisionIdentity(b: Pick<BudgetVersion,'id'|'version'>) {
+  return { parent_id: b.id, version: b.version + 1, status: 'kladde', is_active: false, approvals: [] };
+}
+export function budgetMap(entries: GuideEntry[]) {
+  const result: Record<number,number[]> = {};
+  for (const e of entries) { if (!result[e.konto]) result[e.konto] = months(); result[e.konto][e.month_index] = Number(e.amount); }
+  return result;
+}
+/** Stable reporting aliases for imported kontoplans whose total IDs are not 'oms'/'res'. */
+export function computeVersionedPL(realized: Record<string,number>, budget: Record<number,number[]>, plRows:PLRow[]) {
+  const pl=computePL(realized,budget,plRows);
+  const accts=plRows.filter(r=>r.t==='acct' && r.nr!=null);
+  const revenue=getRevenueAccounts(plRows);
+  const sum=(rows:PLRow[], field:'r'|'b')=>months().map((_,m)=>rows.reduce((s,r)=>s+(pl[r.nr ?? 0]?.[field][m] ?? 0),0));
+  const revenueRows=accts.filter(r=>revenue.has(r.nr ?? 0));
+  pl.oms={r:sum(revenueRows,'r'),b:sum(revenueRows,'b')};
+  pl.res={r:sum(accts,'r'),b:sum(accts,'b')};
+  return pl;
+}
+
+export function dueDatesForYear(rates: BskatRate[], year: number, currentYear = new Date().getFullYear()) {
+  const valid = rates.map(r => r.forfald).filter(d => /^\d{2}-\d{2}-\d{4}$/.test(d));
+  const own = valid.filter(d => Number(d.slice(-4)) === year);
+  return [...new Set(own.length ? own : valid.filter(d => Number(d.slice(-4)) === currentYear).map(d => `${d.slice(0,6)}${year}`))]
+    .sort((a,b) => Number(a.slice(3,5))-Number(b.slice(3,5)) || Number(a.slice(0,2))-Number(b.slice(0,2)));
+}
+export function splitTax(estimate: number, dates: string[]): BskatRate[] {
+  if (!dates.length) return [];
+  const total = Math.round(Math.max(0,estimate)*100);
+  const part = Math.round(total/dates.length);
+  return dates.map((forfald,i) => ({ id: -(i+1), forfald, belob: (i === dates.length-1 ? total-part*(dates.length-1) : part)/100, betalt: 0, betaltDato: '' }));
+}
+
+export function vatPayments(quarterVat: number[], previousYearVat: number[]) {
+  const payments = months();
+  payments[0]=previousYearVat[2] ?? 0;
+  payments[3]=previousYearVat[3] ?? 0;
+  payments[6]=quarterVat[0] ?? 0;
+  payments[9]=quarterVat[1] ?? 0;
+  return payments;
+}
+export function quarterlyVat(pl: Parameters<typeof computeBudgetMomsPerMonth>[0], plRows:PLRow[], txns:Transaction[], year:number, nReal:number) {
+  const bud=computeBudgetMomsPerMonth(pl,plRows), real=computeRealMomsPerMonth(txns,plRows,year);
+  const net=months().map((_,m)=>m<nReal ? real.salgs[m]-real.kob[m] : bud.salgs[m]-bud.kob[m]);
+  return [0,1,2,3].map(q=>sumArr(net,q*3,q*3+2));
+}
+
+export function computeScenarioFigures(input: {
+  year: number; scenario: BudgetScenario; rules: RuleSnapshot; settings: BudgetGuideSettings;
+  plRows: PLRow[]; txns: Transaction[]; entries?: GuideEntry[]; rates: BskatRate[]; context: FinancialContext;
+}) {
+  const {year,scenario,rules,settings,plRows,txns,context} = input;
+  const plan = computeRevenuePlan({ ...rules,scenario,settings });
+  const entries = input.entries ?? computeGuideEntries({ ...rules,txns,priceIncreasePct:settings.priceIncreasePct,revenuePlan:plan });
+  const revenueSet = getRevenueAccounts(plRows);
+  const salarySet = new Set([...rules.salaries.map(s=>s.konto), ...plRows.filter(r=>r.grp==='loen').map(r=>r.nr)]);
+  const acctSet = new Set(plRows.filter(r=>r.t==='acct').map(r=>r.nr));
+  const revenue = months(), costs = months(), salaries = months(), known = months(), fresh = months();
+  for (const e of entries) {
+    if (!acctSet.has(e.konto)) continue;
+    const m=e.month_index, v=Number(e.amount);
+    if (revenueSet.has(e.konto)) {
+      revenue[m]+=v;
+      const plannedKnown=plan.knownByKonto[e.konto]?.[m] ?? 0;
+      const plannedNew=plan.driverByKonto[e.konto]?.[m] ?? 0;
+      const share=plannedKnown+plannedNew ? plannedKnown/(plannedKnown+plannedNew) : e.source==='opgave' ? 1 : 0;
+      known[m]+=v*share; fresh[m]+=v*(1-share);
+    } else if (salarySet.has(e.konto) || e.source==='loen') salaries[m]-=v;
+    else costs[m]-=v;
+  }
+  const result=revenue.map((v,m)=>v-costs[m]-salaries[m]);
+  const tax=Math.max(sumArr(result),0)*context.skatPct/100;
+  const proposedRates=splitTax(tax,dueDatesForYear(input.rates,year));
+  const breakEven=(sumArr(costs)+sumArr(salaries))/12;
+  const above=revenue.map((v,m)=>v>breakEven ? m : -1).filter(m=>m>=0);
+  const pl=computePL({},budgetMap(entries),plRows);
+  pl.res={r:months(),b:result};
+  const vat=computeBudgetMomsPerMonth(pl,plRows);
+  const netVat=vat.salgs.map((v,m)=>v-vat.kob[m]);
+  const settlements=[sumArr(netVat,0,2),sumArr(netVat,3,5),sumArr(netVat,6,8),sumArr(netVat,9,11)];
+  const bank=computeLiquiditySection({pl,plRows,txns:[],momsBetalt:settlements,bskat:proposedRates,andenGeld:0,
+    config:{primoSaldo:context.opening,driftskontoKonti:[],momsAfregningKonti:[],bskatKonti:[],andenGeldKonti:[]},budgetMomsPayments:vatPayments(settlements,context.previousVat),nReal:0,year}).find(r=>r.id==='liq_drift')?.b ?? months();
+
+  const lowest=Math.min(...bank), lowestMonth=bank.indexOf(lowest);
+  const weights=settings.seasonWeights.map(w=>Math.max(0,w));
+  const weightSum=sumArr(weights);
+  const count=rules.drivers.reduce((s,d)=>s+Math.max(0,d.count),0)*(settings.newCountPct[scenario]/100);
+  const starts=weights.map(w=>count*(weightSum ? w/weightSum : 1/12));
+  return { entries,revenue,costs,salaries,known,fresh,result,tax,afterTax:sumArr(result)-tax,proposedRates,breakEven,above,bank,lowest,lowestMonth,starts,settlements,belowBuffer:bank.map((v,m)=>v<context.bufferKr ? m : -1).filter(m=>m>=0) };
+}
+
+/** Carry each prior year's existing hybrid liquidity calculation forward, never reuse 2026 primo for 2027. */
+export function openingForYear(input: { year:number; budgets:BudgetVersion[]; entries:Record<string,GuideEntry[]>; txns:Transaction[]; plRows:PLRow[]; config:LiquidityConfig; rates:BskatRate[]; momsBetalt:number[]; nReal:number; andenGeld:number }) {
+  let opening=input.config.primoSaldo, previousVat=months().slice(0,4);
+  const currentYear=new Date().getFullYear();
+  for(let y=2026; y<input.year; y++) {
+    const b=input.budgets.find(b=>b.year===y && b.is_active) ?? input.budgets.filter(b=>b.year===y && b.scenario==='forventet' && b.status==='kladde' && !b.is_reference).sort((a,b)=>b.version-a.version)[0];
+    const entries=b ? input.entries[b.id] ?? [] : [];
+    const txns=input.txns.filter(t=>Number(t.dato.slice(0,4))===y);
+    const nReal=y<currentYear ? 12 : y===currentYear ? input.nReal : 0;
+    const pl=computePL(computeRealized(txns,y,input.plRows),budgetMap(entries),input.plRows);
+    // Imported kontoplan IDs can differ; liquidity always needs the sum of P&L accounts.
+    const acct=input.plRows.filter(r=>r.t==='acct' && r.nr!=null);
+    pl.res={ r:months().map((_,m)=>acct.reduce((s,r)=>s+(pl[r.nr ?? 0]?.r[m] ?? 0),0)), b:months().map((_,m)=>acct.reduce((s,r)=>s+(pl[r.nr ?? 0]?.b[m] ?? 0),0)) };
+    const quarterBudget=quarterlyVat(pl,input.plRows,[],y,0);
+    const quarterProjected=quarterlyVat(pl,input.plRows,txns,y,nReal);
+    const rows=computeLiquiditySection({pl,plRows:input.plRows,txns,momsBetalt:input.momsBetalt,bskat:input.rates,andenGeld:input.andenGeld,config:{...input.config,primoSaldo:opening},nReal,year:y,
+      ...(y>2026 ? {budgetMomsPayments:vatPayments(quarterBudget,previousVat),projectedMomsPayments:vatPayments(quarterProjected,previousVat)} : {})});
+    opening=rows.find(r=>r.id==='liq_drift')?.proj?.[11] ?? opening;
+    previousVat=quarterProjected;
+  }
+  return {opening,previousVat};
+}
+export function guideSettings(value: unknown): BudgetGuideSettings {
+  const v=(value ?? {}) as Partial<BudgetGuideSettings>;
+  return {...DEFAULT_BUDGET_SETTINGS,...v,newCountPct:{...DEFAULT_BUDGET_SETTINGS.newCountPct,...v.newCountPct},sentOfferProb:{...DEFAULT_BUDGET_SETTINGS.sentOfferProb,...v.sentOfferProb}};
+}
