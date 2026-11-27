@@ -36,6 +36,13 @@
       "when": 1795798536422,
       "tag": "0004_create_budgets_and_link_entries",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795798878723,
+      "tag": "0005_create_budget_cost_rules_and_salaries",
+      "breakpoints": true
     }
   ]
 }

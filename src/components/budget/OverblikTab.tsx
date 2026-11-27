@@ -25,6 +25,8 @@ interface Props {
   virksomhedstype: 'personlig' | 'selskab';
   year: number;
   hasBudget: boolean;
+  isDraft?: boolean;
+  onOpenGuide?: () => void;
 }
 
 function KpiCard({ label, value, sub, positive, icon }: { label: string; value: string; sub?: string; positive?: boolean; icon: React.ReactNode }) {
@@ -39,7 +41,7 @@ function KpiCard({ label, value, sub, positive, icon }: { label: string; value: 
   );
 }
 
-export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = [], budgetMode, setBudgetMode, momsBetalt, bskat, andenGeld, skatPct, virksomhedstype, year, hasBudget }: Props) {
+export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = [], budgetMode, setBudgetMode, momsBetalt, bskat, andenGeld, skatPct, virksomhedstype, year, hasBudget, isDraft, onOpenGuide }: Props) {
   const { data: revenueTxns = [] } = useRevenueTransactions(activePL);
   const yearPipelineJobs = useMemo(
     () => pipelineJobs.filter(j => j.expected_payment_date && new Date(j.expected_payment_date).getFullYear() === year),
@@ -226,7 +228,7 @@ export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = 
       <Card>
         <CardContent className="py-12 flex flex-col items-center justify-center gap-4 text-center">
           <p className="text-base font-medium text-foreground">Der er intet budget for {year} endnu</p>
-          <Button disabled>Lav budget for {year}</Button>
+          <Button onClick={onOpenGuide}>Lav budget for {year}</Button>
         </CardContent>
       </Card>
     );
@@ -234,6 +236,12 @@ export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = 
 
   return (
     <div className="space-y-6">
+      {isDraft && (
+        <div className="flex items-center gap-2 rounded-lg border bg-muted/40 px-4 py-2 text-xs">
+          <Badge variant="secondary">Kladde</Badge>
+          <span className="text-muted-foreground">Viser udkastet &ldquo;Forventet&rdquo; for {year} (ikke godkendt endnu).</span>
+        </div>
+      )}
       {/* Budget toggle */}
       <div className="flex items-center gap-3">
         <div className="flex items-center gap-2">

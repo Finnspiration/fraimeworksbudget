@@ -28,6 +28,8 @@ interface Props {
   liquidityConfig?: LiquidityConfig;
   year: number;
   hasBudget: boolean;
+  isDraft?: boolean;
+  onOpenGuide?: () => void;
 }
 
 function Cell({ v, realized, dimmed }: { v: number; realized?: boolean; dimmed?: boolean }) {
@@ -105,7 +107,7 @@ function FixedBudgetCell({ budgetValue, futureValue, dimmed, isExpense, onSave }
   return <EditableBudgetCell value={budgetValue} dimmed={dimmed} isExpense={isExpense} onSave={onSave} />;
 }
 
-export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, budgetMode, setBudgetMode, activePL, txns = [], pipelineJobs = [], futureExpenses = [], futureExpensesBudget = {}, momsBetalt = [0,0,0,0], bskat = [], andenGeld = 0, liquidityConfig, year, hasBudget }: Props) {
+export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, budgetMode, setBudgetMode, activePL, txns = [], pipelineJobs = [], futureExpenses = [], futureExpensesBudget = {}, momsBetalt = [0,0,0,0], bskat = [], andenGeld = 0, liquidityConfig, year, hasBudget, isDraft, onOpenGuide }: Props) {
   const isDynamic = budgetMode === 'dynamic';
 
   // Determine which accounts are revenue (positive convention) vs expense (negative convention)
@@ -320,7 +322,7 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
       <Card>
         <CardContent className="py-12 flex flex-col items-center justify-center gap-4 text-center">
           <p className="text-base font-medium text-foreground">Der er intet budget for {year} endnu</p>
-          <Button disabled>Lav budget for {year}</Button>
+          <Button onClick={onOpenGuide}>Lav budget for {year}</Button>
         </CardContent>
       </Card>
     );
@@ -328,6 +330,12 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
 
   return (
     <div className="space-y-4">
+      {isDraft && (
+        <div className="flex items-center gap-2 rounded-lg border bg-muted/40 px-4 py-2 text-xs">
+          <Badge variant="secondary">Kladde</Badge>
+          <span className="text-muted-foreground">Viser udkastet &ldquo;Forventet&rdquo; for {year}. Manuelle rettelser i celler bevares ved genberegning.</span>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-4">
 
         <div className="flex items-center gap-2">

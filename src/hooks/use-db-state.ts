@@ -287,10 +287,14 @@ export function useDbState() {
 
   const selectedYear = Number(settings?.selected_year ?? YEAR);
   const activeBudgetRow = useMemo(
-    () => budgets.find(b => b.year === selectedYear && b.is_active) ?? null,
+    () =>
+      budgets.find(b => b.year === selectedYear && b.is_active) ??
+      budgets.find(b => b.year === selectedYear && b.scenario === 'forventet' && b.status === 'kladde') ??
+      null,
     [budgets, selectedYear]
   );
   const hasBudget = activeBudgetRow !== null;
+  const isDraftBudget = activeBudgetRow !== null && activeBudgetRow.status === 'kladde' && !activeBudgetRow.is_active;
 
   const availableYears = useMemo(() => {
     const years = new Set<number>([2026, 2027]);
@@ -326,6 +330,7 @@ export function useDbState() {
   const setBudget: React.Dispatch<React.SetStateAction<Record<number, number[]>>> = useCallback((action) => {
     if (!activeBudgetRow) return;
     const budgetId = activeBudgetRow.id;
+    const markOverridden = activeBudgetRow.status === 'kladde';
     const qKey = ['db_budget', budgetId];
     const prev = qc.getQueryData(qKey) as Record<number, number[]> || {};
     const newBudget = typeof action === 'function' ? action(prev) : action;
@@ -339,11 +344,15 @@ export function useDbState() {
       for (const [k, arr] of Object.entries(newBudget)) {
         arr.forEach((v, i) => { if (v !== 0) nextMap.set(`${k}:${i}`, v); });
       }
-      const toUpsert: { budget_id: string; konto: number; month_index: number; amount: number }[] = [];
+      const toUpsert: { budget_id: string; konto: number; month_index: number; amount: number; source?: string; overridden?: boolean }[] = [];
       for (const [key, v] of nextMap) {
         if (prevMap.get(key) !== v) {
           const [k, i] = key.split(':').map(Number);
-          toUpsert.push({ budget_id: budgetId, konto: k, month_index: i, amount: v });
+          toUpsert.push(
+            markOverridden
+              ? { budget_id: budgetId, konto: k, month_index: i, amount: v, source: 'manuel', overridden: true }
+              : { budget_id: budgetId, konto: k, month_index: i, amount: v }
+          );
         }
       }
       const toDelete: { konto: number; month_index: number }[] = [];
@@ -519,7 +528,7 @@ export function useDbState() {
   return {
     txns, yearTxns, setTxns,
     budget, setBudget, activeBudget,
-    budgets, activeBudgetRow, hasBudget,
+    budgets, activeBudgetRow, hasBudget, isDraftBudget,
     selectedYear, setSelectedYear, availableYears,
     nReal, setNReal,
     momsBetalt, setMomsBetalt,

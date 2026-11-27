@@ -38,6 +38,53 @@ export type Database = {
         }
         Relationships: []
       }
+      budget_cost_rules: {
+        Row: {
+          budget_id: string | null
+          created_at: string
+          excluded_entry_ids: number[]
+          id: string
+          konto: number
+          method: string
+          note: string | null
+          params: Json
+          updated_at: string
+          year: number
+        }
+        Insert: {
+          budget_id?: string | null
+          created_at?: string
+          excluded_entry_ids?: number[]
+          id?: string
+          konto: number
+          method: string
+          note?: string | null
+          params?: Json
+          updated_at?: string
+          year: number
+        }
+        Update: {
+          budget_id?: string | null
+          created_at?: string
+          excluded_entry_ids?: number[]
+          id?: string
+          konto?: number
+          method?: string
+          note?: string | null
+          params?: Json
+          updated_at?: string
+          year?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "budget_cost_rules_budget_id_fkey"
+            columns: ["budget_id"]
+            isOneToOne: false
+            referencedRelation: "budgets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       budget_entries: {
         Row: {
           amount: number
@@ -69,6 +116,53 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "budget_entries_budget_id_fkey"
+            columns: ["budget_id"]
+            isOneToOne: false
+            referencedRelation: "budgets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      budget_salaries: {
+        Row: {
+          budget_id: string | null
+          created_at: string
+          from_month: number
+          id: string
+          konto: number
+          monthly_amount: number
+          person: string
+          to_month: number
+          updated_at: string
+          year: number
+        }
+        Insert: {
+          budget_id?: string | null
+          created_at?: string
+          from_month?: number
+          id?: string
+          konto: number
+          monthly_amount?: number
+          person: string
+          to_month?: number
+          updated_at?: string
+          year: number
+        }
+        Update: {
+          budget_id?: string | null
+          created_at?: string
+          from_month?: number
+          id?: string
+          konto?: number
+          monthly_amount?: number
+          person?: string
+          to_month?: number
+          updated_at?: string
+          year?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "budget_salaries_budget_id_fkey"
             columns: ["budget_id"]
             isOneToOne: false
             referencedRelation: "budgets"

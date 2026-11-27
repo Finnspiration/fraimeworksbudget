@@ -11,7 +11,8 @@ import PipelineTab from '@/components/budget/PipelineTab';
 import { usePipelineJobs } from '@/hooks/use-pipeline';
 import { useFutureExpenses } from '@/hooks/use-future-expenses';
 import FutureExpensesTab from '@/components/budget/FutureExpensesTab';
-import { BarChart3, Table, Receipt, FileSpreadsheet, Target, CalendarClock, Loader2, MessageCircle, CheckSquare, Shield, LogOut } from 'lucide-react';
+import BudgetGuideTab from '@/components/budget/BudgetGuideTab';
+import { BarChart3, Table, Receipt, FileSpreadsheet, Target, CalendarClock, Loader2, MessageCircle, CheckSquare, Shield, LogOut, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -131,6 +132,7 @@ export default function Index() {
           <TabsList className="mb-6">
             <TabsTrigger value="overblik" className="gap-1.5"><BarChart3 className="h-3.5 w-3.5" />Overblik</TabsTrigger>
             <TabsTrigger value="resultat" className="gap-1.5"><Table className="h-3.5 w-3.5" />Resultatopgørelse</TabsTrigger>
+            <TabsTrigger value="guide" className="gap-1.5"><Sparkles className="h-3.5 w-3.5" />Budget {state.selectedYear}</TabsTrigger>
             <TabsTrigger value="pipeline" className="gap-1.5"><Target className="h-3.5 w-3.5" />Pipeline</TabsTrigger>
             <TabsTrigger value="udgifter" className="gap-1.5"><CalendarClock className="h-3.5 w-3.5" />Fremtidige udgifter</TabsTrigger>
             <TabsTrigger value="skat" className="gap-1.5"><Receipt className="h-3.5 w-3.5" />Skat & Moms</TabsTrigger>
@@ -143,13 +145,23 @@ export default function Index() {
               momsBetalt={state.momsBetalt} bskat={state.bskat}
               andenGeld={state.andenGeld} skatPct={state.skatPct}
               virksomhedstype={state.virksomhedstype}
-              year={state.selectedYear} hasBudget={state.hasBudget} />
+              year={state.selectedYear} hasBudget={state.hasBudget} isDraft={state.isDraftBudget} onOpenGuide={() => setTab('guide')} />
           </TabsContent>
           <TabsContent value="resultat">
             <ResultatTab pl={mergedPL} nReal={state.nReal} setNReal={state.setNReal} budget={mergedBudget} setBudget={state.setBudget} budgetMode={state.budgetMode} setBudgetMode={state.setBudgetMode} activePL={state.activePL}
               txns={state.yearTxns} pipelineJobs={pipelineJobs} futureExpenses={activeExpenses} futureExpensesBudget={futureExpensesBudget}
               momsBetalt={state.momsBetalt} bskat={state.bskat} andenGeld={state.andenGeld} liquidityConfig={state.liquidityConfig}
-              year={state.selectedYear} hasBudget={state.hasBudget} />
+              year={state.selectedYear} hasBudget={state.hasBudget} isDraft={state.isDraftBudget} onOpenGuide={() => setTab('guide')} />
+          </TabsContent>
+          <TabsContent value="guide">
+            <BudgetGuideTab
+              year={state.selectedYear}
+              availableYears={state.availableYears}
+              onSelectYear={state.setSelectedYear}
+              plRows={state.activePL}
+              allTxns={state.txns}
+              futureExpenses={activeExpenses}
+            />
           </TabsContent>
           <TabsContent value="pipeline">
             <PipelineTab activePL={state.activePL} year={state.selectedYear} />
