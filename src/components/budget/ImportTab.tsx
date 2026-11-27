@@ -9,12 +9,23 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandInput, CommandList, CommandEmpty, CommandItem, CommandGroup } from '@/components/ui/command';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import type { Transaction, PLRow, LiquidityConfig } from '@/data/budget-constants';
 import { PL } from '@/data/budget-constants';
 import { Upload, Trash2, FileSpreadsheet, Check, AlertCircle, ArrowUpDown, ArrowUp, ArrowDown, Search, BookOpen, RotateCcw, ChevronsUpDown, ChevronDown, ChevronRight } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useQueryClient } from '@tanstack/react-query';
 import EconomicSyncCard from '@/components/budget/EconomicSyncCard';
+import logoImg from '@/assets/logo.png';
 
 interface Props {
   txns: Transaction[];
@@ -43,6 +54,7 @@ export default function ImportTab({ txns, setTxns, customPL, setCustomPL, liquid
   const [filterDateTo, setFilterDateTo] = useState('');
   const [editingMoms, setEditingMoms] = useState<number | null>(null);
   const kontoPlanRef = useRef<HTMLInputElement>(null);
+  const [confirmAction, setConfirmAction] = useState<'reset_pl' | 'clear_txns' | null>(null);
   const [kontoPlanPreview, setKontoPlanPreview] = useState<PLRow[] | null>(null);
   const [kontoPlanMeta, setKontoPlanMeta] = useState<{ origType: number; moms: string; sumfra: string }[]>([]);
   const [kontoPlanStatus, setKontoPlanStatus] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
@@ -345,7 +357,7 @@ export default function ImportTab({ txns, setTxns, customPL, setCustomPL, liquid
                 <span className="font-medium">Brugerdefineret kontoplan aktiv</span>
                 <span className="text-muted-foreground ml-2">({customPL.filter(r => r.t === 'acct' || r.t === 'bal').length} konti)</span>
               </div>
-              <Button variant="outline" size="sm" onClick={() => { if (window.confirm('Nulstil til standard-kontoplanen?')) setCustomPL(null); }}>
+              <Button variant="outline" size="sm" onClick={() => setConfirmAction('reset_pl')}>
                 <RotateCcw className="h-3.5 w-3.5 mr-1" />Nulstil
               </Button>
             </div>
@@ -504,7 +516,7 @@ export default function ImportTab({ txns, setTxns, customPL, setCustomPL, liquid
         <CardHeader className="pb-2 flex flex-row items-center justify-between">
           <CardTitle className="text-sm font-semibold">📊 Kassekladde ({filteredTxns.length}{filteredTxns.length !== txns.length ? ` af ${txns.length}` : ''} posteringer)</CardTitle>
           {txns.length > 0 && (
-            <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => { if (window.confirm(`Slet alle ${txns.length} posteringer?`)) setTxns([]); }}>
+            <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => setConfirmAction('clear_txns')}>
               <Trash2 className="h-3.5 w-3.5 mr-1" />Ryd alt
             </Button>
           )}
@@ -661,6 +673,37 @@ export default function ImportTab({ txns, setTxns, customPL, setCustomPL, liquid
           )}
         </CardContent>
       </Card>
+
+      <AlertDialog open={confirmAction !== null} onOpenChange={open => { if (!open) setConfirmAction(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <div className="flex items-center gap-2 mb-1">
+              <img src={logoImg} alt="FraimeWorks" className="h-5 w-auto" />
+              <span className="text-xs font-medium text-muted-foreground">FraimeWorks · Kassekladde</span>
+            </div>
+            <AlertDialogTitle>
+              {confirmAction === 'reset_pl' ? 'Nulstil kontoplan?' : `Slet alle ${txns.length} posteringer?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmAction === 'reset_pl'
+                ? 'Din brugerdefinerede kontoplan fjernes, og standard-kontoplanen gendannes.'
+                : `Alle ${txns.length} posteringer i kassekladden slettes permanent.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annuller</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (confirmAction === 'reset_pl') setCustomPL(null);
+                else if (confirmAction === 'clear_txns') setTxns([]);
+                setConfirmAction(null);
+              }}
+            >
+              {confirmAction === 'reset_pl' ? 'Nulstil' : 'Slet alle'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
