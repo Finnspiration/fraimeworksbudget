@@ -6,8 +6,19 @@ import { MONTHS, type PLRow, type LiquidityConfig } from '@/data/budget-constant
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { RefreshCw, Play, CheckCircle2, RotateCcw, AlertCircle, FileDiff } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
+import logoImg from '@/assets/logo.png';
 
 interface CompRow { konto: number; m: number; excelSum: number; apiSum: number; excelN: number; apiN: number; }
 interface BankBalanceRow { m: number; flow: number; apiBalance: number; computedBalance: number; }
@@ -26,6 +37,7 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
   const [busy, setBusy] = useState<string | null>(null);
   const [onlyDiffs, setOnlyDiffs] = useState(true);
   const [ecoAccounts, setEcoAccounts] = useState<EcoAccount[] | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'apply' | 'undo' | null>(null);
   const [driftInput, setDriftInput] = useState<string>(() => {
     const list = liquidityConfig.driftskontoKonti;
     return list && list.length > 0 ? list.join(', ') : '5820';
@@ -73,7 +85,17 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
     setBusy(label);
     try {
       const { data, error } = await supabase.functions.invoke('economic-sync', { body });
-      if (error) throw new Error(error.message);
+      if (error) {
+        let detail = error.message;
+        try {
+          const ctx = (error as { context?: Response }).context;
+          if (ctx) {
+            const parsed = await ctx.json();
+            if (parsed?.error) detail = typeof parsed.error === 'string' ? parsed.error : JSON.stringify(parsed.error);
+          }
+        } catch { /* fall back to error.message */ }
+        throw new Error(detail);
+      }
       if (data?.error) throw new Error(data.error);
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['economic_sync_runs'] }),
@@ -98,7 +120,7 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
 
   const handleApply = async () => {
     if (!pendingDryRun) return;
-    if (!window.confirm('Erstat alle 2026 Excel-posteringer med data fra e-conomic? Der gemmes automatisk en backup.')) return;
+    setConfirmAction(null);
     const res = await invoke({ mode: 'apply', run_id: pendingDryRun.id }, 'apply');
     if (res) toast({ title: 'FraimeWorks · e-conomic', description: `Erstattet: ${res.added} posteringer indsat, ${res.removedExcel} Excel-rækker arkiveret.` });
   };
@@ -109,7 +131,7 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
   };
 
   const handleUndo = async () => {
-    if (!window.confirm('Fortryd skiftet til e-conomic og gendan de gemte Excel-posteringer?')) return;
+    setConfirmAction(null);
     const res = await invoke({ mode: 'undo' }, 'undo');
     if (res) toast({ title: 'FraimeWorks · e-conomic', description: `Gendannet ${res.restored} Excel-posteringer.` });
   };
@@ -177,7 +199,7 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
             </Button>
           )}
           {pendingDryRun && !activeApplied && (
-            <Button size="sm" onClick={handleApply} disabled={!!busy}>
+            <Button size="sm" onClick={() => setConfirmAction('apply')} disabled={!!busy}>
               <CheckCircle2 className="h-3.5 w-3.5 mr-1" />{busy === 'apply' ? 'Erstatter...' : 'Godkend og erstat'}
             </Button>
           )}
@@ -187,7 +209,7 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
             </Button>
           )}
           {activeApplied && backupCount > 0 && (
-            <Button size="sm" variant="outline" onClick={handleUndo} disabled={!!busy}>
+            <Button size="sm" variant="outline" onClick={() => setConfirmAction('undo')} disabled={!!busy}>
               <RotateCcw className="h-3.5 w-3.5 mr-1" />Fortryd ({backupCount} Excel-rækker i backup)
             </Button>
           )}
@@ -328,6 +350,31 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
           </div>
         )}
       </CardContent>
+
+      <AlertDialog open={confirmAction !== null} onOpenChange={open => { if (!open) setConfirmAction(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <div className="flex items-center gap-2 mb-1">
+              <img src={logoImg} alt="FraimeWorks" className="h-5 w-auto" />
+              <span className="text-xs font-medium text-muted-foreground">FraimeWorks · e-conomic</span>
+            </div>
+            <AlertDialogTitle>
+              {confirmAction === 'apply' ? 'Godkend og erstat 2026-posteringer?' : 'Fortryd skift til e-conomic?'}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmAction === 'apply'
+                ? 'Alle 2026 Excel-posteringer erstattes med data fra e-conomic. Der gemmes automatisk en backup, så du altid kan fortryde.'
+                : 'Skiftet til e-conomic fortrydes, og de gemte Excel-posteringer samt tidligere primo-saldo gendannes.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annuller</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmAction === 'apply' ? handleApply : handleUndo}>
+              {confirmAction === 'apply' ? 'Godkend og erstat' : 'Gendan Excel-posteringer'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Card>
   );
 }
