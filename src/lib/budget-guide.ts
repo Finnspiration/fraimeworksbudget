@@ -74,10 +74,16 @@ export interface KnownJob {
   source_id: string;
   title: string;
   amount: number;
-  probability: number;
+  probability: number | null;
   months: KnownJobMonth[];
   included: boolean;
   konto: number;
+  customer_name?: string | null;
+  linked_offer_id?: string | null;
+  offer_status?: 'sendt' | 'accepteret' | null;
+  offer_scope?: 'indgang' | 'intensiv' | 'program' | null;
+  missing_from_feed?: boolean;
+  needs_month?: boolean;
 }
 
 export interface DriverRevenueResult {
@@ -354,6 +360,12 @@ export function seasonWeightsFromActual(actualByMonth: number[]): number[] {
   return Array.from({ length: 12 }, (_, i) => Number((Math.max(0, actualByMonth[i] || 0) / average).toFixed(4)));
 }
 
+export function knownJobProbability(job: KnownJob, scenario: BudgetScenario, settings: BudgetGuideSettings): number {
+  if (job.source === 'tilbud' && job.offer_status === 'accepteret') return 100;
+  if (job.probability != null) return Math.max(0, Math.min(100, job.probability));
+  return job.source === 'tilbud' ? settings.sentOfferProb[scenario] : 0;
+}
+
 /** Compute known jobs and new engagements for one scenario before costs are applied. */
 export function computeRevenuePlan(params: {
   drivers: BudgetDriver[];
@@ -381,8 +393,9 @@ export function computeRevenuePlan(params: {
   }
 
   for (const job of knownJobs) {
-    if (!job.included) continue;
-    const expected = Math.max(0, Number(job.amount) || 0) * Math.max(0, Math.min(100, Number(job.probability) || 0)) / 100;
+    if (!job.included || job.missing_from_feed || job.needs_month) continue;
+    if (job.source === 'pipeline' && job.linked_offer_id) continue;
+    const expected = Math.max(0, Number(job.amount) || 0) * knownJobProbability(job, scenario, settings) / 100;
     if (!knownByKonto[job.konto]) knownByKonto[job.konto] = emptyMonths();
     for (const month of job.months) {
       const m = Math.round(Number(month.m)) - 1;

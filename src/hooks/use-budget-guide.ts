@@ -4,6 +4,9 @@ import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';
 import type { PLRow, Transaction } from '@/data/budget-constants';
 import type { PipelineJobWithCustomer } from '@/hooks/use-pipeline';
+import { useTilbudFeed } from '@/hooks/use-tilbud-feed';
+import { offerToKnownJob } from '@/lib/tilbud-utils';
+import { toast } from 'sonner';
 import {
   DEFAULT_BUDGET_SETTINGS,
   proposeCostRules,
@@ -73,6 +76,12 @@ function mapKnownJob(r: any): KnownJob {
       : [],
     included: Boolean(r.included),
     konto: r.konto,
+    customer_name: r.customer_name,
+    linked_offer_id: r.linked_offer_id,
+    offer_status: r.offer_status,
+    offer_scope: r.offer_scope,
+    missing_from_feed: Boolean(r.missing_from_feed),
+    needs_month: Boolean(r.needs_month),
   };
 }
 
@@ -89,6 +98,7 @@ function pipelineJobToKnownJob(job: PipelineJobWithCustomer, year: number): Know
     months: [{ m: d.getMonth() + 1, share: 1 }],
     included: true,
     konto: job.konto,
+    customer_name: job.customers?.name ?? null,
   };
 }
 
@@ -97,9 +107,11 @@ export function useBudgetGuide(
   plRows: PLRow[],
   allTxns: Transaction[],
   futureExpenses: FutureExpenseLite[],
-  pipelineJobs: PipelineJobWithCustomer[]
+  pipelineJobs: PipelineJobWithCustomer[],
+  fetchOffers: boolean
 ) {
   const qc = useQueryClient();
+  const tilbudFeed = useTilbudFeed(fetchOffers);
 
   const { data: drafts = [], isLoading: loadingDrafts } = useQuery({
     queryKey: ['guide_drafts', year],
@@ -218,7 +230,10 @@ export function useBudgetGuide(
   }), [pipelineJobs, year]);
 
   const knownJobs = useMemo(() => {
-    const result = [...storedKnownJobs];
+    const result = storedKnownJobs.map(job => job.source === 'pipeline' ? {
+      ...job,
+      customer_name: job.customer_name || yearPipelineJobs.find(p => p.id === job.source_id)?.customers?.name || null,
+    } : job);
     const existing = new Set(storedKnownJobs.filter(j => j.source === 'pipeline').map(j => j.source_id));
     for (const job of yearPipelineJobs) {
       if (!existing.has(job.id)) result.push(pipelineJobToKnownJob(job, year));
@@ -323,6 +338,46 @@ export function useBudgetGuide(
     qc.invalidateQueries({ queryKey: ['db_budget'] });
     qc.invalidateQueries({ queryKey: ['db_budgets'] });
   }, [allTxns, qc]);
+
+  const appliedFeedRef = useRef('');
+  useEffect(() => {
+    if (!tilbudFeed.data || loadingKnownJobs || loadingDrivers || loadingDrafts || loadingCosts || loadingSalaries || drafts.length === 0) return;
+    const revision = `${year}:${tilbudFeed.dataUpdatedAt}`;
+    if (appliedFeedRef.current === revision) return;
+    appliedFeedRef.current = revision;
+    const feed = tilbudFeed.data;
+    void enqueue(async () => {
+      const current = latestRef.current;
+      const offerIds = new Set(feed.offers.map(o => o.id));
+      const pipeline = current.knownJobs.filter(j => j.source === 'pipeline');
+      const offers = feed.offers.map(offer => offerToKnownJob(offer, year,
+        current.knownJobs.find(j => j.source === 'tilbud' && j.source_id === offer.id)));
+      const missing = current.knownJobs.filter(j => j.source === 'tilbud' && !offerIds.has(j.source_id))
+        .map(j => ({ ...j, missing_from_feed: true }));
+      const nextKnownJobs = [...pipeline, ...offers, ...missing].map(j => ({ ...j, id: j.id || crypto.randomUUID() }));
+      const nextDrivers = current.drivers.map(driver => {
+        const avg = feed.scope_averages.find(a => a.scope === driver.type && a.count > 0);
+        return driver.price === 0 && avg ? { ...driver, price: avg.average_total_dkk } : driver;
+      });
+      for (const job of nextKnownJobs) {
+        const { error } = await supabase.from('budget_known_jobs').upsert({ ...job, months: job.months as unknown as Json }, { onConflict: 'id' });
+        if (error) throw error;
+      }
+      for (const driver of nextDrivers) {
+        if (!driver.id || driver.price === current.drivers.find(d => d.id === driver.id)?.price) continue;
+        const { error } = await supabase.from('budget_drivers').update({ price: driver.price }).eq('id', driver.id);
+        if (error) throw error;
+      }
+      latestRef.current = { ...current, knownJobs: nextKnownJobs, drivers: nextDrivers };
+      qc.setQueryData(['guide_known_jobs', year], nextKnownJobs);
+      qc.setQueryData(['guide_drivers', year], nextDrivers);
+      await syncDraftEntries({ targetDrafts: current.drafts, costRules: current.costRules, salaries: current.salaries,
+        drivers: nextDrivers, knownJobs: nextKnownJobs, settings: current.settings });
+    }).catch(() => {
+      appliedFeedRef.current = '';
+      toast.error('FraimeWorks: Tilbuddene blev hentet, men budgettet kunne ikke opdateres. Prøv Hent tilbud igen.');
+    });
+  }, [tilbudFeed.data, tilbudFeed.dataUpdatedAt, year, loadingKnownJobs, loadingDrivers, loadingDrafts, loadingCosts, loadingSalaries, drafts.length, enqueue, qc, syncDraftEntries]);
 
   const startOrOpenDrafts = useCallback(async () => {
     let currentDrafts = drafts;
@@ -465,7 +520,8 @@ export function useBudgetGuide(
   );
 
   const updateCostRule = useCallback((rule: CostRule) => {
-    if (!rule.id) return Promise.resolve();
+    const ruleId = rule.id;
+    if (!ruleId) return Promise.resolve();
     const current = latestRef.current;
     const nextRules = current.costRules.map(r => (r.id === rule.id ? rule : r));
     latestRef.current = { ...current, costRules: nextRules };
@@ -480,7 +536,7 @@ export function useBudgetGuide(
           note: rule.note ?? null,
           updated_at: new Date().toISOString(),
         })
-        .eq('id', rule.id!);
+        .eq('id', ruleId);
       if (error) throw error;
       await syncDraftEntries({
         targetDrafts: current.drafts,
@@ -494,7 +550,8 @@ export function useBudgetGuide(
   }, [year, syncDraftEntries, qc, enqueue]);
 
   const updateDriver = useCallback((driver: BudgetDriver) => {
-    if (!driver.id) return Promise.resolve();
+    const driverId = driver.id;
+    if (!driverId) return Promise.resolve();
     const current = latestRef.current;
     const nextDrivers = current.drivers.map(d => d.id === driver.id ? driver : d);
     latestRef.current = { ...current, drivers: nextDrivers };
@@ -511,7 +568,7 @@ export function useBudgetGuide(
           note: driver.note ?? null,
           updated_at: new Date().toISOString(),
         })
-        .eq('id', driver.id!);
+        .eq('id', driverId);
       if (error) throw error;
       await syncDraftEntries({
         targetDrafts: current.drafts,
@@ -553,9 +610,15 @@ export function useBudgetGuide(
             months: jobToSave.months as unknown as Json,
             included: jobToSave.included,
             konto: jobToSave.konto,
+            customer_name: jobToSave.customer_name ?? null,
+            linked_offer_id: jobToSave.linked_offer_id ?? null,
+            offer_status: jobToSave.offer_status ?? null,
+            offer_scope: jobToSave.offer_scope ?? null,
+            missing_from_feed: jobToSave.missing_from_feed ?? false,
+            needs_month: jobToSave.needs_month ?? false,
             updated_at: new Date().toISOString(),
           })
-          .eq('id', jobToSave.id!);
+          .eq('id', jobToSave.id);
         if (error) throw error;
       }
       await syncDraftEntries({
@@ -599,7 +662,8 @@ export function useBudgetGuide(
   }, [year, syncDraftEntries, qc, enqueue]);
 
   const updateSalary = useCallback((row: SalaryRule) => {
-    if (!row.id) return Promise.resolve();
+    const salaryId = row.id;
+    if (!salaryId) return Promise.resolve();
     const current = latestRef.current;
     const nextSalaries = current.salaries.map(s => (s.id === row.id ? row : s));
     latestRef.current = { ...current, salaries: nextSalaries };
@@ -615,7 +679,7 @@ export function useBudgetGuide(
           to_month: row.to_month,
           updated_at: new Date().toISOString(),
         })
-        .eq('id', row.id!);
+        .eq('id', salaryId);
       if (error) throw error;
       await syncDraftEntries({
         targetDrafts: current.drafts,
@@ -653,6 +717,7 @@ export function useBudgetGuide(
     salaries,
     drivers,
     knownJobs,
+    tilbudFeed,
     budget2026,
     settings,
     revenuePlan,

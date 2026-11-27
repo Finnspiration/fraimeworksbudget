@@ -43,7 +43,7 @@ export default function BudgetGuideTab({
   const [step, setStep] = useState(1);
   const [starting, setStarting] = useState(false);
 
-  const guide = useBudgetGuide(year, plRows, allTxns, futureExpenses, pipelineJobs);
+  const guide = useBudgetGuide(year, plRows, allTxns, futureExpenses, pipelineJobs, step === 2);
   const hasDrafts = guide.drafts.length > 0;
 
   const totals = useMemo(() => {
@@ -155,7 +155,10 @@ export default function BudgetGuideTab({
       )}
 
       {step === 2 && (
-        <BudgetGuideKnownJobsStep year={year} knownJobs={guide.knownJobs} onUpdate={guide.updateKnownJob} />
+        <BudgetGuideKnownJobsStep year={year} knownJobs={guide.knownJobs} onUpdate={guide.updateKnownJob}
+          offers={guide.tilbudFeed.offers} settings={guide.settings} fetching={guide.tilbudFeed.isFetching}
+          error={guide.tilbudFeed.error} lastFetchedAt={guide.tilbudFeed.lastFetchedAt}
+          onRefresh={() => { void guide.tilbudFeed.refetch(); }} />
       )}
 
       {step === 3 && (
@@ -167,6 +170,7 @@ export default function BudgetGuideTab({
           plRows={plRows}
           onUpdateDriver={guide.updateDriver}
           onUpdateSettings={guide.updateSettings}
+          scopeAverages={guide.tilbudFeed.scopeAverages}
         />
       )}
 

@@ -1,7 +1,7 @@
-# Phase 3: Budgetguide – omsætning
+# Phase 4: Fraimeworkstilbud i budgetguiden
 
-- [x] Tilføj budget_drivers og budget_known_jobs med adgang som øvrige budgettabeller.
-- [x] Udvid den rene budgetberegning med pipelineopgaver, nye forløb, sæson og scenariefaktorer.
-- [x] Byg guide Trin 2, 3 og 4 samt live omsætning/resultat og omsætningsstyrede omkostninger.
-- [x] Tilføj beregningstests og kør hele testsuiten inkl. uændret 2026-baseline.
-- [x] Kontrollér den færdige brugerflow i preview og gem ændringerne.
+- [x] Tilføj godkendt server-side feed og udvid kendte opgaver med tilbud/overstyringer/kæder.
+- [x] Implementér tilbudssektion, månedslogik, forsvundne tilbud og pipelinekæder uden dobbelttælling.
+- [x] Brug scope-gennemsnit som prisforslag i Trin 3.
+- [x] Tilføj tests for måneder, scenarie sandsynlighed og linkede pipelineopgaver; bevar 2026-baseline.
+- [x] Deploy og kontrollér flowet, herunder danske fejl ved token/timeout, og gem ændringerne.

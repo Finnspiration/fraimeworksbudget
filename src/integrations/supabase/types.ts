@@ -181,11 +181,17 @@ export type Database = {
           amount: number
           budget_id: string | null
           created_at: string
+          customer_name: string | null
           id: string
           included: boolean
           konto: number
+          linked_offer_id: string | null
+          missing_from_feed: boolean
           months: Json
-          probability: number
+          needs_month: boolean
+          offer_scope: string | null
+          offer_status: string | null
+          probability: number | null
           source: string
           source_id: string
           title: string
@@ -196,11 +202,17 @@ export type Database = {
           amount?: number
           budget_id?: string | null
           created_at?: string
+          customer_name?: string | null
           id?: string
           included?: boolean
           konto?: number
+          linked_offer_id?: string | null
+          missing_from_feed?: boolean
           months?: Json
-          probability?: number
+          needs_month?: boolean
+          offer_scope?: string | null
+          offer_status?: string | null
+          probability?: number | null
           source: string
           source_id: string
           title: string
@@ -211,11 +223,17 @@ export type Database = {
           amount?: number
           budget_id?: string | null
           created_at?: string
+          customer_name?: string | null
           id?: string
           included?: boolean
           konto?: number
+          linked_offer_id?: string | null
+          missing_from_feed?: boolean
           months?: Json
-          probability?: number
+          needs_month?: boolean
+          offer_scope?: string | null
+          offer_status?: string | null
+          probability?: number | null
           source?: string
           source_id?: string
           title?: string

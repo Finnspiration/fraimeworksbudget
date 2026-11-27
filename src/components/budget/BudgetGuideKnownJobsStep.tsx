@@ -2,18 +2,28 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { BriefcaseBusiness } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import BudgetGuideOffersSection from '@/components/budget/BudgetGuideOffersSection';
+import { suggestOfferForPipeline, type TilbudOffer } from '@/lib/tilbud-utils';
 import { MONTHS } from '@/data/budget-constants';
 import { fmt } from '@/lib/budget-utils';
-import type { KnownJob } from '@/lib/budget-guide';
+import type { KnownJob, BudgetGuideSettings } from '@/lib/budget-guide';
 
 interface Props {
   year: number;
   knownJobs: KnownJob[];
   onUpdate: (job: KnownJob) => void;
+  offers: TilbudOffer[];
+  settings: BudgetGuideSettings;
+  fetching: boolean;
+  error: Error | null;
+  lastFetchedAt: Date | null;
+  onRefresh: () => void;
 }
 
-export default function BudgetGuideKnownJobsStep({ year, knownJobs, onUpdate }: Props) {
+export default function BudgetGuideKnownJobsStep({ year, knownJobs, onUpdate, offers, settings, fetching, error, lastFetchedAt, onRefresh }: Props) {
+  const pipelineJobs = knownJobs.filter(j => j.source === 'pipeline');
   const updateShare = (job: KnownJob, month: number, pct: number) => {
     const byMonth = new Map(job.months.map(m => [m.m, m.share]));
     byMonth.set(month, Math.max(0, pct) / 100);
@@ -33,14 +43,15 @@ export default function BudgetGuideKnownJobsStep({ year, knownJobs, onUpdate }: 
           </p>
         </CardHeader>
         <CardContent className="space-y-3">
-          {knownJobs.length === 0 && (
+          {pipelineJobs.length === 0 && (
             <div className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
               Der er ingen pipelineopgaver med forventet betaling i {year}.
             </div>
           )}
-          {knownJobs.map(job => {
+          {pipelineJobs.map(job => {
             const shareTotal = job.months.reduce((sum, m) => sum + Math.max(0, Number(m.share) || 0), 0);
-            const expected = job.amount * job.probability / 100;
+            const expected = job.amount * (job.probability || 0) / 100;
+            const suggestion = suggestOfferForPipeline(job.customer_name, offers);
             const shareByMonth = new Map(job.months.map(m => [m.m, m.share]));
             return (
               <div key={job.id || `${job.source}-${job.source_id}`} className={`rounded-lg border p-3 space-y-3 ${!job.included ? 'opacity-60' : ''}`}>
@@ -76,9 +87,22 @@ export default function BudgetGuideKnownJobsStep({ year, knownJobs, onUpdate }: 
                     />
                     <div className="text-right min-w-24">
                       <div className="text-[10px] text-muted-foreground">Forventet værdi</div>
-                      <div className="text-xs font-semibold tabular-nums">{fmt(job.included ? expected : 0)} kr.</div>
+                      <div className="text-xs font-semibold tabular-nums">{fmt(job.included && !job.linked_offer_id ? expected : 0)} kr.</div>
                     </div>
                   </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="text-muted-foreground">Samme opgave som tilbud</span>
+                  <Select value={job.linked_offer_id || 'none'} onValueChange={v => onUpdate({ ...job, linked_offer_id: v === 'none' ? null : v })}>
+                    <SelectTrigger className="h-8 w-full sm:w-72 text-xs" aria-label={`${job.title} link til tilbud`}><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="none">Ikke knyttet til et tilbud</SelectItem>
+                      {offers.map(o => <SelectItem key={o.id} value={o.id}>{o.customer_name}: {o.title}</SelectItem>)}
+                      {job.linked_offer_id && !offers.some(o => o.id === job.linked_offer_id) && <SelectItem value={job.linked_offer_id}>Ikke længere i tilbuds-appen</SelectItem>}
+                    </SelectContent>
+                  </Select>
+                  {job.linked_offer_id && <Badge variant="secondary">Tælles kun via tilbuddet</Badge>}
+                  {!job.linked_offer_id && suggestion && <Button size="sm" variant="outline" onClick={() => onUpdate({ ...job, linked_offer_id: suggestion.id })}>Forslag: {suggestion.title}</Button>}
                 </div>
 
                 <div className="rounded-md bg-muted/30 p-2.5">
@@ -114,16 +138,8 @@ export default function BudgetGuideKnownJobsStep({ year, knownJobs, onUpdate }: 
         </CardContent>
       </Card>
 
-      <Card className="border-dashed bg-muted/20">
-        <CardContent className="py-5 flex items-center gap-3">
-          <BriefcaseBusiness className="h-5 w-5 text-muted-foreground" />
-          <div>
-            <p className="text-sm font-medium">Tilbud fra Fraimeworkstilbud</p>
-            <p className="text-xs text-muted-foreground">Kommer i næste fase. Accepterede og afsendte tilbud kobles på her.</p>
-          </div>
-          <Badge variant="secondary" className="ml-auto">Næste fase</Badge>
-        </CardContent>
-      </Card>
+      <BudgetGuideOffersSection year={year} jobs={knownJobs.filter(j => j.source === 'tilbud')} offers={offers}
+        settings={settings} fetching={fetching} error={error} lastFetchedAt={lastFetchedAt} onRefresh={onRefresh} onUpdate={onUpdate} />
     </div>
   );
 }

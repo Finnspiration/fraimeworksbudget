@@ -14,6 +14,7 @@ import {
   type KnownJob,
 } from '@/lib/budget-guide';
 import type { PLRow } from '@/data/budget-constants';
+import type { ScopeAverage } from '@/lib/tilbud-utils';
 
 interface Props {
   year: number;
@@ -23,6 +24,7 @@ interface Props {
   plRows: PLRow[];
   onUpdateDriver: (driver: BudgetDriver) => void;
   onUpdateSettings: (patch: Partial<BudgetGuideSettings>) => void;
+  scopeAverages: ScopeAverage[];
 }
 
 const TYPE_LABELS: Record<DriverType, string> = {
@@ -39,7 +41,7 @@ const INVOICING_LABELS: Record<InvoicingPattern, string> = {
 };
 
 export default function BudgetGuideDriversStep({
-  year, drivers, knownJobs, settings, plRows, onUpdateDriver, onUpdateSettings,
+  year, drivers, knownJobs, settings, plRows, onUpdateDriver, onUpdateSettings, scopeAverages,
 }: Props) {
   const plan = useMemo(() => computeRevenuePlan({ drivers, knownJobs, scenario: 'forventet', settings }), [drivers, knownJobs, settings]);
   const total = sumArr(plan.totalByMonth);
@@ -127,6 +129,7 @@ export default function BudgetGuideDriversStep({
             <tbody>
               {drivers.map(driver => {
                 const result = plan.driverResults.get(driver.type);
+                const average = scopeAverages.find(a => a.scope === driver.type && a.count > 0);
                 return (
                   <tr key={driver.id || driver.type} className="border-b hover:bg-muted/20 align-top">
                     <td className="px-3 py-2 font-medium">{TYPE_LABELS[driver.type]}</td>
@@ -151,6 +154,10 @@ export default function BudgetGuideDriversStep({
                         value={driver.price}
                         onChange={e => onUpdateDriver({ ...driver, price: Math.max(0, Number(e.target.value) || 0) })}
                       />
+                      {average && <div className="mt-1 max-w-36 ml-auto text-right text-[10px] text-muted-foreground space-y-1">
+                        <p>Gennemsnit af {average.count} tilbud: {fmt(average.average_total_dkk)} kr.</p>
+                        <Button variant="outline" size="sm" className="h-auto py-1 text-[10px] whitespace-normal" onClick={() => onUpdateDriver({ ...driver, price: average.average_total_dkk })}>Brug gennemsnit fra tilbud</Button>
+                      </div>}
                     </td>
                     <td className="px-3 py-2">
                       <Select value={driver.invoicing} onValueChange={v => onUpdateDriver({ ...driver, invoicing: v as InvoicingPattern })}>
@@ -191,7 +198,7 @@ export default function BudgetGuideDriversStep({
             </tbody>
           </table>
           <div className="px-4 py-3 space-y-1.5 border-t">
-            <p className="text-xs text-muted-foreground">Forslag fra jeres tilbud kommer, når tilbuds-appen er koblet på.</p>
+            <p className="text-xs text-muted-foreground">Prisforslag er gennemsnit fra Fraimeworkstilbud. Coaching har intet tilbudsgennemsnit.</p>
             {plan.carryOver > 0 && <p className="text-xs font-medium">Overføres til næste år: {fmt(plan.carryOver)} kr.</p>}
           </div>
         </CardContent>
