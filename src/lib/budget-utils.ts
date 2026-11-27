@@ -261,7 +261,8 @@ export function computeBudgetMomsPerMonth(
 
 export function computeRealMomsPerMonth(
   txns: { dato: string; konto: number; belob: number; moms: string | null; source?: string | null }[],
-  plRows: PLRow[]
+  plRows: PLRow[],
+  year: number = YEAR
 ): { salgs: number[]; kob: number[] } {
   const salgs = new Array(12).fill(0);
   const kob = new Array(12).fill(0);
@@ -269,7 +270,7 @@ export function computeRealMomsPerMonth(
   txns.forEach(tx => {
     if (!tx.dato) return;
     const d = new Date(tx.dato);
-    if (isNaN(d.getTime()) || d.getFullYear() !== YEAR) return;
+    if (isNaN(d.getTime()) || d.getFullYear() !== year) return;
     if (isEconomicSource(tx.source) && !plAcctSet.has(tx.konto)) return;
     const eff = resolveEffectiveMoms(tx.moms, tx.konto, plRows);
     if (eff !== 'U25' && eff !== 'I25') return;
@@ -331,11 +332,12 @@ export function computeLiquiditySection(params: {
   andenGeld: number;
   config: LiquidityConfig;
   nReal: number;
+  year?: number;
 }): LiquidityRow[] {
-  const { pl, plRows, txns, momsBetalt, bskat, andenGeld, config, nReal } = params;
+  const { pl, plRows, txns, momsBetalt, bskat, andenGeld, config, nReal, year = YEAR } = params;
 
   const budgetMoms = computeBudgetMomsPerMonth(pl, plRows);
-  const realMoms = computeRealMomsPerMonth(txns, plRows);
+  const realMoms = computeRealMomsPerMonth(txns, plRows, year);
 
   // Moms betalt — budget: distribute per quarter to forfaldsmåned (Q1→jul(6), Q2→okt(9), Q3+Q4 = next year, dropped)
   const momsBetaltBudget = new Array(12).fill(0);
@@ -352,7 +354,7 @@ export function computeLiquiditySection(params: {
     txns.forEach(tx => {
       if (!tx.dato || !momsSet.has(tx.konto)) return;
       const d = new Date(tx.dato);
-      if (isNaN(d.getTime()) || d.getFullYear() !== YEAR) return;
+      if (isNaN(d.getTime()) || d.getFullYear() !== year) return;
       const m = d.getMonth();
       momsBetaltReal[m] += Math.abs(Number(tx.belob));
       momsHasTx[m] = true;
@@ -373,7 +375,7 @@ export function computeLiquiditySection(params: {
     const parts = (r.forfald || '').split('-');
     if (parts.length !== 3) return;
     const [dd, mm, yy] = parts.map(Number);
-    if (yy !== YEAR || !mm) return;
+    if (yy !== year || !mm) return;
     bskatBudget[mm - 1] += Number(r.belob || 0);
   });
 
@@ -387,7 +389,7 @@ export function computeLiquiditySection(params: {
     txns.forEach(tx => {
       if (!tx.dato || !bskatSet.has(tx.konto)) return;
       const d = new Date(tx.dato);
-      if (isNaN(d.getTime()) || d.getFullYear() !== YEAR) return;
+      if (isNaN(d.getTime()) || d.getFullYear() !== year) return;
       const m = d.getMonth();
       const val = Math.abs(Number(tx.belob));
       bskatReal[m] += val;
@@ -397,7 +399,7 @@ export function computeLiquiditySection(params: {
   bskat.forEach(r => {
     if (!r.betaltDato) return;
     const d = new Date(r.betaltDato);
-    if (isNaN(d.getTime()) || d.getFullYear() !== YEAR) return;
+    if (isNaN(d.getTime()) || d.getFullYear() !== year) return;
     const val = Number(r.betalt || 0);
     if (!val) return;
     const m = d.getMonth();
@@ -420,7 +422,7 @@ export function computeLiquiditySection(params: {
     txns.forEach(tx => {
       if (!tx.dato || !andenGeldSet.has(tx.konto)) return;
       const d = new Date(tx.dato);
-      if (isNaN(d.getTime()) || d.getFullYear() !== YEAR) return;
+      if (isNaN(d.getTime()) || d.getFullYear() !== year) return;
       andenGeldReal[d.getMonth()] += Math.abs(Number(tx.belob));
     });
   }
@@ -441,7 +443,7 @@ export function computeLiquiditySection(params: {
     txns.forEach(tx => {
       if (!tx.dato || !driftSet.has(tx.konto)) return;
       const d = new Date(tx.dato);
-      if (isNaN(d.getTime()) || d.getFullYear() !== YEAR) return;
+      if (isNaN(d.getTime()) || d.getFullYear() !== year) return;
       bankFlowReal[d.getMonth()] += Number(tx.belob);
     });
   }

@@ -68,6 +68,7 @@ interface Props {
   activePL: PLRow[];
   txns?: import('@/data/budget-constants').Transaction[];
   matchAgainstTransactions?: (txns: import('@/data/budget-constants').Transaction[]) => Promise<number>;
+  year: number;
 }
 
 function MatchReviewDialog({ candidates, onApprove, onClose }: {
@@ -198,7 +199,7 @@ function DatePicker({ value, onChange, className }: { value: string; onChange: (
   );
 }
 
-export default function FutureExpensesTab({ activePL, txns, matchAgainstTransactions }: Props) {
+export default function FutureExpensesTab({ activePL, txns, matchAgainstTransactions, year }: Props) {
   const { expenses, addExpense, updateExpense, deleteExpense, unmatchExpense, isLoading, findMatchCandidates, matchExpenseToTxn } = useFutureExpenses();
   const [matchCandidates, setMatchCandidates] = useState<MatchCandidate[] | null>(null);
   const [newRow, setNewRow] = useState(emptyRow());
@@ -221,6 +222,10 @@ export default function FutureExpensesTab({ activePL, txns, matchAgainstTransact
 
   const filtered = useMemo(() => {
     const list = expenses.filter(e => {
+      if (e.dato) {
+        const d = new Date(e.dato);
+        if (!isNaN(d.getTime()) && d.getFullYear() !== year) return false;
+      }
       if (filterStatus === 'active' && e.matched) return false;
       if (filterStatus === 'matched' && !e.matched) return false;
       if (filterKonto && e.konto !== filterKonto) return false;

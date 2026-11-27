@@ -41,23 +41,93 @@ export type Database = {
       budget_entries: {
         Row: {
           amount: number
+          budget_id: string
           id: string
           konto: number
           month_index: number
+          overridden: boolean
+          source: string
         }
         Insert: {
           amount?: number
+          budget_id: string
           id?: string
           konto: number
           month_index: number
+          overridden?: boolean
+          source?: string
         }
         Update: {
           amount?: number
+          budget_id?: string
           id?: string
           konto?: number
           month_index?: number
+          overridden?: boolean
+          source?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "budget_entries_budget_id_fkey"
+            columns: ["budget_id"]
+            isOneToOne: false
+            referencedRelation: "budgets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      budgets: {
+        Row: {
+          approvals: Json
+          created_at: string
+          id: string
+          is_active: boolean
+          name: string
+          parent_id: string | null
+          scenario: string
+          settings: Json
+          status: string
+          updated_at: string
+          version: number
+          year: number
+        }
+        Insert: {
+          approvals?: Json
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          name: string
+          parent_id?: string | null
+          scenario: string
+          settings?: Json
+          status?: string
+          updated_at?: string
+          version?: number
+          year: number
+        }
+        Update: {
+          approvals?: Json
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          name?: string
+          parent_id?: string | null
+          scenario?: string
+          settings?: Json
+          status?: string
+          updated_at?: string
+          version?: number
+          year?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "budgets_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "budgets"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       chart_of_accounts: {
         Row: {

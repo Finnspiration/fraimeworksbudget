@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, LineChart, Line, ReferenceLine } from 'recharts';
-import { MONTHS, YEAR, type PLRow, type BskatRate } from '@/data/budget-constants';
+import { MONTHS, type PLRow, type BskatRate } from '@/data/budget-constants';
 import { fmt, sumArr, getTxnAmounts, resolveEffectiveMoms, getRevenueAccounts, computeRealMomsPerMonth, computeEconomicMomsSkyldig, type PLValues } from '@/lib/budget-utils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { TrendingUp, TrendingDown, DollarSign, Target, BarChart3, Crosshair, Users, AlertTriangle } from 'lucide-react';
 import { useRevenueTransactions, type PipelineJobWithCustomer } from '@/hooks/use-pipeline';
 import type { Transaction } from '@/data/budget-constants';
@@ -22,6 +23,8 @@ interface Props {
   andenGeld: number;
   skatPct: number;
   virksomhedstype: 'personlig' | 'selskab';
+  year: number;
+  hasBudget: boolean;
 }
 
 function KpiCard({ label, value, sub, positive, icon }: { label: string; value: string; sub?: string; positive?: boolean; icon: React.ReactNode }) {
@@ -36,8 +39,16 @@ function KpiCard({ label, value, sub, positive, icon }: { label: string; value: 
   );
 }
 
-export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = [], budgetMode, setBudgetMode, momsBetalt, bskat, andenGeld, skatPct, virksomhedstype }: Props) {
+export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = [], budgetMode, setBudgetMode, momsBetalt, bskat, andenGeld, skatPct, virksomhedstype, year, hasBudget }: Props) {
   const { data: revenueTxns = [] } = useRevenueTransactions(activePL);
+  const yearPipelineJobs = useMemo(
+    () => pipelineJobs.filter(j => j.expected_payment_date && new Date(j.expected_payment_date).getFullYear() === year),
+    [pipelineJobs, year]
+  );
+  const yearRevenueTxns = useMemo(
+    () => revenueTxns.filter(t => t.dato && new Date(t.dato).getFullYear() === year),
+    [revenueTxns, year]
+  );
   const resRow = pl['res'] as PLValues | undefined;
 
   const firstTotal = activePL.find(r => r.t === 'total');
@@ -112,14 +123,14 @@ export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = 
   // ─── Top customers (pipeline-based) ───
   const topCustomers = useMemo(() => {
     const map: Record<string, number> = {};
-    for (const j of pipelineJobs) {
+    for (const j of yearPipelineJobs) {
       if (j.status === 'tabt') continue;
       const name = j.customers?.name || 'Ukendt';
       const val = Number(j.amount) * j.probability / 100;
       map[name] = (map[name] || 0) + val;
     }
     // Tilføj kassekladde-indbetalinger eks. moms
-    for (const txn of revenueTxns) {
+    for (const txn of yearRevenueTxns) {
       if (!txn.customer_id || !txn.customers?.name) continue;
       const amounts = getTxnAmounts(txn.belob, txn.moms, txn.konto, activePL, txn.source);
       map[txn.customers.name] = (map[txn.customers.name] || 0) + amounts.netto;
@@ -128,7 +139,7 @@ export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = 
       .map(([name, amount]) => ({ name, amount }))
       .sort((a, b) => b.amount - a.amount)
       .slice(0, 6);
-  }, [pipelineJobs, revenueTxns]);
+  }, [yearPipelineJobs, yearRevenueTxns, activePL]);
 
   const maxCustomer = topCustomers[0]?.amount || 1;
 
@@ -154,8 +165,8 @@ export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = 
 
   const debtData = useMemo(() => {
     let totalMomsOwed = 0;
-    const ecoMomsSkyldig = computeEconomicMomsSkyldig(txns, YEAR);
-    const realMoms = computeRealMomsPerMonth(txns, activePL);
+    const ecoMomsSkyldig = computeEconomicMomsSkyldig(txns, year);
+    const realMoms = computeRealMomsPerMonth(txns, activePL, year);
     const qDefs = [
       { months: [0, 1, 2] },
       { months: [3, 4, 5] },
@@ -209,6 +220,17 @@ export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = 
       total: Math.round(totalMomsOwed + skatOwed + andenGeld),
     };
   }, [txns, momsBetalt, bskat, projYear, skatPct, andenGeld, nReal, pl, u25Accounts, i25Accounts, activePL]);
+
+  if (!hasBudget) {
+    return (
+      <Card>
+        <CardContent className="py-12 flex flex-col items-center justify-center gap-4 text-center">
+          <p className="text-base font-medium text-foreground">Der er intet budget for {year} endnu</p>
+          <Button disabled>Lav budget for {year}</Button>
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <div className="space-y-6">

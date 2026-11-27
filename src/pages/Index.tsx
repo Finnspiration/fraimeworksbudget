@@ -3,7 +3,6 @@ import logo from '@/assets/logo.png';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { useDbState } from '@/hooks/use-db-state';
 import { computePL, getRevenueAccounts } from '@/lib/budget-utils';
-import { COMPANY, YEAR } from '@/data/budget-constants';
 import OverblikTab from '@/components/budget/OverblikTab';
 import ResultatTab from '@/components/budget/ResultatTab';
 import SkatTab from '@/components/budget/SkatTab';
@@ -17,6 +16,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useUnreadCounts } from '@/hooks/use-unread-counts';
 
 export default function Index() {
@@ -33,7 +33,7 @@ export default function Index() {
     const revenueAccounts = getRevenueAccounts(state.activePL);
     activeExpenses.forEach(exp => {
       const d = new Date(exp.dato);
-      if (isNaN(d.getTime()) || d.getFullYear() !== YEAR) return;
+      if (isNaN(d.getTime()) || d.getFullYear() !== state.selectedYear) return;
       const month = d.getMonth();
       if (!map[exp.konto]) map[exp.konto] = new Array(12).fill(0);
       // Revenue accounts keep positive sign; all others stored as negative (expense convention)
@@ -41,7 +41,7 @@ export default function Index() {
       map[exp.konto][month] += signed;
     });
     return map;
-  }, [activeExpenses, state.activePL]);
+  }, [activeExpenses, state.activePL, state.selectedYear]);
 
   // Merge weighted pipeline into budget for PL calculation
   const mergedBudget = useMemo(() => {
@@ -55,7 +55,7 @@ export default function Index() {
       pipelineJobs.forEach(job => {
         if (job.status === 'tabt') return;
         const d = new Date(job.expected_payment_date);
-        if (isNaN(d.getTime()) || d.getFullYear() !== YEAR) return;
+        if (isNaN(d.getTime()) || d.getFullYear() !== state.selectedYear) return;
         const month = d.getMonth();
         const weighted = Number(job.amount) * job.probability / 100;
         const konto = job.konto;
@@ -76,7 +76,7 @@ export default function Index() {
     }
 
     return base;
-  }, [state.activeBudget, state.budgetMode, pipelineJobs, futureExpensesBudget]);
+  }, [state.activeBudget, state.budgetMode, pipelineJobs, futureExpensesBudget, state.selectedYear]);
 
   // Recompute PL with merged budget
   const mergedPL = useMemo(() => {
@@ -100,7 +100,17 @@ export default function Index() {
         <div className="max-w-[1600px] mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
             <a href="#" onClick={(e) => { e.preventDefault(); setTab('overblik'); }} className="cursor-pointer"><img src={logo} alt="FraimeWorks" className="h-8" /></a>
-            <p className="text-xs text-muted-foreground">Budget & regnskab {YEAR}</p>
+            <p className="text-xs text-muted-foreground hidden sm:inline">Budget & regnskab</p>
+            <Select value={String(state.selectedYear)} onValueChange={(v) => state.setSelectedYear(Number(v))}>
+              <SelectTrigger className="h-8 w-[90px] text-xs font-medium" aria-label="Vælg regnskabsår">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {state.availableYears.map(y => (
+                  <SelectItem key={y} value={String(y)}>{y}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="flex items-center gap-2">
             <Link to="/chat"><Button variant="ghost" size="sm" className="gap-1.5 relative"><MessageCircle className="h-3.5 w-3.5" />Chat{unreadChat > 0 && <Badge variant="destructive" className="absolute -top-1.5 -right-1.5 h-4 min-w-4 px-1 text-[10px] flex items-center justify-center">{unreadChat > 99 ? '99+' : unreadChat}</Badge>}</Button></Link>
@@ -108,7 +118,7 @@ export default function Index() {
             {isAdmin && <Link to="/admin"><Button variant="ghost" size="sm" className="gap-1.5"><Shield className="h-3.5 w-3.5" />Admin</Button></Link>}
             <span className="text-xs text-muted-foreground hidden sm:inline">{profile?.name}</span>
             <span className="text-xs text-muted-foreground hidden sm:inline">·</span>
-            <span className="hidden sm:inline text-xs text-muted-foreground">{state.txns.length} posteringer</span>
+            <span className="hidden sm:inline text-xs text-muted-foreground">{state.yearTxns.length} posteringer</span>
             <span className="h-1.5 w-1.5 rounded-full bg-[hsl(var(--budget-positive))]" />
             <span className="hidden sm:inline text-xs text-muted-foreground">{state.nReal} mdr.</span>
             <Button variant="ghost" size="sm" onClick={signOut} className="gap-1.5"><LogOut className="h-3.5 w-3.5" /></Button>
@@ -128,35 +138,38 @@ export default function Index() {
           </TabsList>
 
           <TabsContent value="overblik">
-            <OverblikTab pl={mergedPL} nReal={state.nReal} txns={state.txns} activePL={state.activePL} pipelineJobs={pipelineJobs}
+            <OverblikTab pl={mergedPL} nReal={state.nReal} txns={state.yearTxns} activePL={state.activePL} pipelineJobs={pipelineJobs}
               budgetMode={state.budgetMode} setBudgetMode={state.setBudgetMode}
               momsBetalt={state.momsBetalt} bskat={state.bskat}
               andenGeld={state.andenGeld} skatPct={state.skatPct}
-              virksomhedstype={state.virksomhedstype} />
+              virksomhedstype={state.virksomhedstype}
+              year={state.selectedYear} hasBudget={state.hasBudget} />
           </TabsContent>
           <TabsContent value="resultat">
             <ResultatTab pl={mergedPL} nReal={state.nReal} setNReal={state.setNReal} budget={mergedBudget} setBudget={state.setBudget} budgetMode={state.budgetMode} setBudgetMode={state.setBudgetMode} activePL={state.activePL}
-              txns={state.txns} pipelineJobs={pipelineJobs} futureExpenses={activeExpenses} futureExpensesBudget={futureExpensesBudget}
-              momsBetalt={state.momsBetalt} bskat={state.bskat} andenGeld={state.andenGeld} liquidityConfig={state.liquidityConfig} />
+              txns={state.yearTxns} pipelineJobs={pipelineJobs} futureExpenses={activeExpenses} futureExpensesBudget={futureExpensesBudget}
+              momsBetalt={state.momsBetalt} bskat={state.bskat} andenGeld={state.andenGeld} liquidityConfig={state.liquidityConfig}
+              year={state.selectedYear} hasBudget={state.hasBudget} />
           </TabsContent>
           <TabsContent value="pipeline">
-            <PipelineTab activePL={state.activePL} />
+            <PipelineTab activePL={state.activePL} year={state.selectedYear} />
           </TabsContent>
           <TabsContent value="skat">
-            <SkatTab pl={mergedPL} txns={state.txns} nReal={state.nReal} activePL={state.activePL}
+            <SkatTab pl={mergedPL} txns={state.yearTxns} nReal={state.nReal} activePL={state.activePL}
               momsBetalt={state.momsBetalt} setMomsBetalt={state.setMomsBetalt}
               bskat={state.bskat} setBskat={state.setBskat}
               andenGeld={state.andenGeld} setAndenGeld={state.setAndenGeld}
               skatPct={state.skatPct} setSkatPct={state.setSkatPct}
               virksomhedstype={state.virksomhedstype} setVirksomhedstype={state.setVirksomhedstype}
               budgetMode={state.budgetMode} setBudgetMode={state.setBudgetMode}
-              liquidityConfig={state.liquidityConfig} setLiquidityConfig={state.setLiquidityConfig} />
+              liquidityConfig={state.liquidityConfig} setLiquidityConfig={state.setLiquidityConfig}
+              year={state.selectedYear} />
           </TabsContent>
           <TabsContent value="udgifter">
-            <FutureExpensesTab activePL={state.activePL} txns={state.txns} matchAgainstTransactions={matchAgainstTransactions} />
+            <FutureExpensesTab activePL={state.activePL} txns={state.yearTxns} matchAgainstTransactions={matchAgainstTransactions} year={state.selectedYear} />
           </TabsContent>
           <TabsContent value="import">
-            <ImportTab txns={state.txns} setTxns={state.setTxns} customPL={state.customPL}
+            <ImportTab txns={state.yearTxns} setTxns={state.setTxns} customPL={state.customPL}
               liquidityConfig={state.liquidityConfig} setLiquidityConfig={state.setLiquidityConfig} />
           </TabsContent>
         </Tabs>

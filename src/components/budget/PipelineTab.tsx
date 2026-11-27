@@ -30,12 +30,15 @@ function statusBadge(status: string) {
 
 interface Props {
   activePL: PLRow[];
+  year: number;
 }
 
-export default function PipelineTab({ activePL }: Props) {
+export default function PipelineTab({ activePL, year }: Props) {
   const { data: customers = [], isLoading: loadingC } = useCustomers();
-  const { data: jobs = [], isLoading: loadingJ } = usePipelineJobs();
-  const { data: revenueTxns = [] } = useRevenueTransactions(activePL);
+  const { data: allJobs = [], isLoading: loadingJ } = usePipelineJobs();
+  const { data: allRevenueTxns = [] } = useRevenueTransactions(activePL);
+  const jobs = allJobs.filter(j => j.expected_payment_date && new Date(j.expected_payment_date).getFullYear() === year);
+  const revenueTxns = allRevenueTxns.filter(t => t.dato && new Date(t.dato).getFullYear() === year);
   const createCustomer = useCreateCustomer();
   const deleteCustomer = useDeleteCustomer();
   const createJob = useCreateJob();

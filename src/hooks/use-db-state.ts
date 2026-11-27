@@ -89,11 +89,19 @@ async function seedIfEmpty() {
   // Check budget
   const { count: budgetCount } = await supabase.from('budget_entries').select('*', { count: 'exact', head: true });
   if (budgetCount === 0) {
-    const lsBudget = localStorage.getItem('vs_budget');
-    const budgetData = lsBudget ? JSON.parse(lsBudget) : INIT_BUDGET;
-    const entries = budgetToEntries(budgetData);
-    for (let i = 0; i < entries.length; i += 50) {
-      await supabase.from('budget_entries').insert(entries.slice(i, i + 50));
+    const { data: active2026 } = await supabase
+      .from('budgets')
+      .select('id')
+      .eq('year', YEAR)
+      .eq('is_active', true)
+      .maybeSingle();
+    if (active2026?.id) {
+      const lsBudget = localStorage.getItem('vs_budget');
+      const budgetData = lsBudget ? JSON.parse(lsBudget) : INIT_BUDGET;
+      const entries = budgetToEntries(budgetData).map(e => ({ ...e, budget_id: active2026.id }));
+      for (let i = 0; i < entries.length; i += 50) {
+        await supabase.from('budget_entries').insert(entries.slice(i, i + 50));
+      }
     }
   }
 
@@ -253,11 +261,62 @@ export function useDbState() {
     })();
   }, [qc]);
 
-  // ── Budget ──
-  const { data: budget = {} as Record<number, number[]> } = useQuery({
-    queryKey: ['db_budget'],
+  // ── Budgets ──
+  const { data: budgets = [] } = useQuery({
+    queryKey: ['db_budgets'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('budget_entries').select('*');
+      const { data, error } = await supabase.from('budgets').select('*').order('year').order('version');
+      if (error) throw error;
+      return data || [];
+    },
+    enabled: seeded,
+  });
+
+  // ── Settings ──
+  const { data: settings } = useQuery({
+    queryKey: ['db_settings'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('settings').select('*');
+      if (error) throw error;
+      const map: Record<string, any> = {};
+      for (const r of data || []) map[r.key] = r.value;
+      return map;
+    },
+    enabled: seeded,
+  });
+
+  const selectedYear = Number(settings?.selected_year ?? YEAR);
+  const activeBudgetRow = useMemo(
+    () => budgets.find(b => b.year === selectedYear && b.is_active) ?? null,
+    [budgets, selectedYear]
+  );
+  const hasBudget = activeBudgetRow !== null;
+
+  const availableYears = useMemo(() => {
+    const years = new Set<number>([2026, 2027]);
+    for (const b of budgets) years.add(b.year);
+    for (const t of txns) {
+      if (!t.dato) continue;
+      const y = new Date(t.dato).getFullYear();
+      if (!isNaN(y) && y >= 2000 && y <= 2100) years.add(y);
+    }
+    return Array.from(years).sort((a, b) => a - b);
+  }, [budgets, txns]);
+
+  const yearTxns = useMemo(
+    () => txns.filter(t => t.dato && new Date(t.dato).getFullYear() === selectedYear),
+    [txns, selectedYear]
+  );
+
+  // ── Budget entries for active budget of selected year ──
+  const { data: budget = {} as Record<number, number[]> } = useQuery({
+    queryKey: ['db_budget', activeBudgetRow?.id ?? null],
+    queryFn: async () => {
+      if (!activeBudgetRow) return {};
+      const { data, error } = await supabase
+        .from('budget_entries')
+        .select('*')
+        .eq('budget_id', activeBudgetRow.id);
       if (error) throw error;
       return entriesToBudget(data as any[]);
     },
@@ -265,9 +324,12 @@ export function useDbState() {
   });
 
   const setBudget: React.Dispatch<React.SetStateAction<Record<number, number[]>>> = useCallback((action) => {
-    const prev = qc.getQueryData(['db_budget']) as Record<number, number[]> || {};
+    if (!activeBudgetRow) return;
+    const budgetId = activeBudgetRow.id;
+    const qKey = ['db_budget', budgetId];
+    const prev = qc.getQueryData(qKey) as Record<number, number[]> || {};
     const newBudget = typeof action === 'function' ? action(prev) : action;
-    qc.setQueryData(['db_budget'], newBudget);
+    qc.setQueryData(qKey, newBudget);
     (async () => {
       const prevMap = new Map<string, number>();
       for (const [k, arr] of Object.entries(prev)) {
@@ -277,11 +339,11 @@ export function useDbState() {
       for (const [k, arr] of Object.entries(newBudget)) {
         arr.forEach((v, i) => { if (v !== 0) nextMap.set(`${k}:${i}`, v); });
       }
-      const toUpsert: { konto: number; month_index: number; amount: number }[] = [];
+      const toUpsert: { budget_id: string; konto: number; month_index: number; amount: number }[] = [];
       for (const [key, v] of nextMap) {
         if (prevMap.get(key) !== v) {
           const [k, i] = key.split(':').map(Number);
-          toUpsert.push({ konto: k, month_index: i, amount: v });
+          toUpsert.push({ budget_id: budgetId, konto: k, month_index: i, amount: v });
         }
       }
       const toDelete: { konto: number; month_index: number }[] = [];
@@ -293,17 +355,20 @@ export function useDbState() {
       }
       try {
         for (const d of toDelete) {
-          await supabase.from('budget_entries').delete().eq('konto', d.konto).eq('month_index', d.month_index);
+          await supabase.from('budget_entries').delete()
+            .eq('budget_id', budgetId)
+            .eq('konto', d.konto)
+            .eq('month_index', d.month_index);
         }
         for (let i = 0; i < toUpsert.length; i += 50) {
           const batch = toUpsert.slice(i, i + 50);
-          await supabase.from('budget_entries').upsert(batch, { onConflict: 'konto,month_index' });
+          await supabase.from('budget_entries').upsert(batch, { onConflict: 'budget_id,konto,month_index' });
         }
       } finally {
-        qc.invalidateQueries({ queryKey: ['db_budget'] });
+        qc.invalidateQueries({ queryKey: qKey });
       }
     })();
-  }, [qc]);
+  }, [qc, activeBudgetRow]);
 
   // ── Chart of accounts (custom PL) ──
   const { data: customPL = null } = useQuery({
@@ -333,19 +398,6 @@ export function useDbState() {
     })();
   }, [qc]);
 
-  // ── Settings ──
-  const { data: settings } = useQuery({
-    queryKey: ['db_settings'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('settings').select('*');
-      if (error) throw error;
-      const map: Record<string, any> = {};
-      for (const r of data || []) map[r.key] = r.value;
-      return map;
-    },
-    enabled: seeded,
-  });
-
   const nReal = (settings?.n_real ?? 2) as number;
   const skatPct = (settings?.skat_pct ?? 22) as number;
   const budgetMode = (settings?.budget_mode ?? 'fixed') as 'fixed' | 'dynamic';
@@ -359,6 +411,7 @@ export function useDbState() {
   }, [qc]);
 
   const setNReal = useCallback((v: number) => updateSetting('n_real', v), [updateSetting]);
+  const setSelectedYear = useCallback((v: number) => updateSetting('selected_year', v), [updateSetting]);
   const setSkatPct = useCallback((v: number) => updateSetting('skat_pct', v), [updateSetting]);
   const setBudgetMode = useCallback((v: 'fixed' | 'dynamic') => updateSetting('budget_mode', v), [updateSetting]);
   const setAndenGeld = useCallback((v: number) => updateSetting('anden_geld', v), [updateSetting]);
@@ -448,7 +501,7 @@ export function useDbState() {
 
   // ── Computed values ──
   const activePL = customPL ?? PL;
-  const realized = useMemo(() => computeRealized(txns, YEAR, activePL), [txns, activePL]);
+  const realized = useMemo(() => computeRealized(yearTxns, selectedYear, activePL), [yearTxns, selectedYear, activePL]);
   const dynamicBudget = useMemo(() => computeDynamicBudget(realized, nReal, activePL), [realized, nReal, activePL]);
   const activeBudget = budgetMode === 'dynamic' ? dynamicBudget : budget;
   const pl = useMemo(() => computePL(realized, activeBudget, activePL), [realized, activeBudget, activePL]);
@@ -464,8 +517,10 @@ export function useDbState() {
   }, [setTxns, setBudget, setNReal, setMomsBetalt, setBskat, setAndenGeld, setSkatPct]);
 
   return {
-    txns, setTxns,
+    txns, yearTxns, setTxns,
     budget, setBudget, activeBudget,
+    budgets, activeBudgetRow, hasBudget,
+    selectedYear, setSelectedYear, availableYears,
     nReal, setNReal,
     momsBetalt, setMomsBetalt,
     bskat, setBskat,

@@ -3,6 +3,8 @@ import { MONTHS, MONTHS_FULL, type PLRow, type Transaction, type BskatRate, type
 import { fmt, sumArr, getRevenueAccounts, computeLiquiditySection, type PLValues } from '@/lib/budget-utils';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
 import { CellWithTooltip } from '@/components/budget/CellWithTooltip';
 import type { FutureExpense } from '@/hooks/use-future-expenses';
 import CommentButton from '@/components/CommentButton';
@@ -24,6 +26,8 @@ interface Props {
   bskat?: BskatRate[];
   andenGeld?: number;
   liquidityConfig?: LiquidityConfig;
+  year: number;
+  hasBudget: boolean;
 }
 
 function Cell({ v, realized, dimmed }: { v: number; realized?: boolean; dimmed?: boolean }) {
@@ -101,7 +105,7 @@ function FixedBudgetCell({ budgetValue, futureValue, dimmed, isExpense, onSave }
   return <EditableBudgetCell value={budgetValue} dimmed={dimmed} isExpense={isExpense} onSave={onSave} />;
 }
 
-export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, budgetMode, setBudgetMode, activePL, txns = [], pipelineJobs = [], futureExpenses = [], futureExpensesBudget = {}, momsBetalt = [0,0,0,0], bskat = [], andenGeld = 0, liquidityConfig }: Props) {
+export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, budgetMode, setBudgetMode, activePL, txns = [], pipelineJobs = [], futureExpenses = [], futureExpensesBudget = {}, momsBetalt = [0,0,0,0], bskat = [], andenGeld = 0, liquidityConfig, year, hasBudget }: Props) {
   const isDynamic = budgetMode === 'dynamic';
 
   // Determine which accounts are revenue (positive convention) vs expense (negative convention)
@@ -256,9 +260,9 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
     if (!liquidityConfig) return [];
     return computeLiquiditySection({
       pl, plRows: activePL, txns, momsBetalt, bskat, andenGeld,
-      config: liquidityConfig, nReal,
+      config: liquidityConfig, nReal, year,
     });
-  }, [pl, activePL, txns, momsBetalt, bskat, andenGeld, liquidityConfig, nReal]);
+  }, [pl, activePL, txns, momsBetalt, bskat, andenGeld, liquidityConfig, nReal, year]);
 
   const liqCollapsed = collapsedSecs['__liq__'];
   const liqSection = useMemo(() => {
@@ -310,6 +314,17 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
     });
     return nodes;
   }, [liquidityRows, liqCollapsed, nReal]);
+
+  if (!hasBudget) {
+    return (
+      <Card>
+        <CardContent className="py-12 flex flex-col items-center justify-center gap-4 text-center">
+          <p className="text-base font-medium text-foreground">Der er intet budget for {year} endnu</p>
+          <Button disabled>Lav budget for {year}</Button>
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <div className="space-y-4">

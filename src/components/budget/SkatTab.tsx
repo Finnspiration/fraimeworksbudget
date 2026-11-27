@@ -1,4 +1,4 @@
-import { YEAR, MONTHS, type LiquidityConfig } from '@/data/budget-constants';
+import { MONTHS, type LiquidityConfig } from '@/data/budget-constants';
 import { fmt, sumArr, resolveEffectiveMoms, computeBudgetMomsPerMonth, computeRealMomsPerMonth, type PLValues } from '@/lib/budget-utils';
 import { useMemo, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -30,16 +30,16 @@ interface Props {
   setBudgetMode: (v: 'fixed' | 'dynamic') => void;
   liquidityConfig: LiquidityConfig;
   setLiquidityConfig: (v: LiquidityConfig) => void;
+  year: number;
 }
 
-const quarters = [
-  { id: 1, label: 'Q1 Jan-Mar', months: [0, 1, 2], forfald: '01-07-2026' },
-  { id: 2, label: 'Q2 Apr-Jun', months: [3, 4, 5], forfald: '01-10-2026' },
-  { id: 3, label: 'Q3 Jul-Sep', months: [6, 7, 8], forfald: '01-01-2027' },
-  { id: 4, label: 'Q4 Okt-Dec', months: [9, 10, 11], forfald: '01-04-2027' },
-];
-
-export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMomsBetalt, bskat, setBskat, andenGeld, setAndenGeld, skatPct, setSkatPct, virksomhedstype, setVirksomhedstype, budgetMode, setBudgetMode, liquidityConfig, setLiquidityConfig }: Props) {
+export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMomsBetalt, bskat, setBskat, andenGeld, setAndenGeld, skatPct, setSkatPct, virksomhedstype, setVirksomhedstype, budgetMode, setBudgetMode, liquidityConfig, setLiquidityConfig, year }: Props) {
+  const quarters = useMemo(() => [
+    { id: 1, label: 'Q1 Jan-Mar', months: [0, 1, 2], forfald: `01-07-${year}` },
+    { id: 2, label: 'Q2 Apr-Jun', months: [3, 4, 5], forfald: `01-10-${year}` },
+    { id: 3, label: 'Q3 Jul-Sep', months: [6, 7, 8], forfald: `01-01-${year + 1}` },
+    { id: 4, label: 'Q4 Okt-Dec', months: [9, 10, 11], forfald: `01-04-${year + 1}` },
+  ], [year]);
   const isDynamic = budgetMode === 'dynamic';
   const updateBskat = (i: number, field: keyof BskatRate, val: string | number) =>
     setBskat(prev => prev.map((r, j) => j === i ? { ...r, [field]: val } : r));
@@ -49,7 +49,7 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
     () => computeBudgetMomsPerMonth(pl, activePL), [pl, activePL]
   );
   const { salgs: realSalgsMomsPerMonth, kob: realKobsMomsPerMonth } = useMemo(
-    () => computeRealMomsPerMonth(txns, activePL), [txns, activePL]
+    () => computeRealMomsPerMonth(txns, activePL, year), [txns, activePL, year]
   );
 
   // Kombineret moms: realiseret for i < nReal, budget for i >= nReal
@@ -94,7 +94,7 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
 
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-semibold">📋 Momsafregning {YEAR}</CardTitle>
+          <CardTitle className="text-sm font-semibold">📋 Momsafregning {year}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="overflow-auto">
@@ -208,7 +208,7 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
 
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-semibold">💳 {skatLabel} {YEAR}</CardTitle>
+          <CardTitle className="text-sm font-semibold">💳 {skatLabel} {year}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="overflow-auto">

@@ -29,6 +29,13 @@
       "when": 1795788440437,
       "tag": "0003_fix_economic_apply_replace_ambiguous_links",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795798536422,
+      "tag": "0004_create_budgets_and_link_entries",
+      "breakpoints": true
     }
   ]
 }
