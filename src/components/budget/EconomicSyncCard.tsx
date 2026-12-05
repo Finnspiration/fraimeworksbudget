@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { fmtDec } from '@/lib/budget-utils';
+import { economicSyncMode } from '@/lib/economic-sync-state';
 import { MONTHS, type PLRow, type LiquidityConfig } from '@/data/budget-constants';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -61,6 +62,23 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
     },
   });
 
+  const { data: activeApplied, status: activationStatus, refetch: refetchActivation } = useQuery({
+    queryKey: ['economic_sync_activation'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('economic_sync_runs')
+        .select('id, applied_at, undone_at')
+        .not('applied_at', 'is', null)
+        .is('undone_at', null)
+        .order('applied_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+  const syncMode = economicSyncMode(activationStatus, activeApplied);
+  const showSetup = syncMode === 'setup';
+
   const { data: draftStats = { count: 0, latestDate: null as string | null } } = useQuery({
     queryKey: ['economic_draft_stats'],
     queryFn: async () => {
@@ -76,7 +94,6 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
   });
 
   const latestSync = runs.find(r => (r.mode === 'sync' || r.mode === 'nightly') && r.status === 'ok');
-  const activeApplied = runs.find(r => r.applied_at && !r.undone_at);
   const pendingDryRun = runs.find(r => r.mode === 'dry_run' && r.status === 'ok' && !r.applied_at);
 
   const acctMap = useMemo(() => {
@@ -103,6 +120,7 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
       if (data?.error) throw new Error(data.error);
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['economic_sync_runs'] }),
+        qc.invalidateQueries({ queryKey: ['economic_sync_activation'] }),
         qc.invalidateQueries({ queryKey: ['economic_draft_stats'] }),
         qc.invalidateQueries({ queryKey: ['db_transactions'] }),
         qc.invalidateQueries({ queryKey: ['revenue_transactions'] }),
@@ -120,12 +138,13 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
   };
 
   const handleDryRun = async () => {
+    if (!showSetup) return;
     const res = await invoke({ mode: 'dry_run' }, 'dry_run');
     if (res) toast({ title: 'FraimeWorks · e-conomic', description: `Prøvekørsel klar: ${res.fetched} posteringer hentet fra e-conomic.` });
   };
 
   const handleApply = async () => {
-    if (!pendingDryRun) return;
+    if (!showSetup || !pendingDryRun) return;
     setConfirmAction(null);
     const res = await invoke({ mode: 'apply', run_id: pendingDryRun.id }, 'apply');
     if (res) toast({ title: 'FraimeWorks · e-conomic', description: `Erstattet: ${res.added} posteringer indsat, ${res.removedExcel} tidligere rækker arkiveret.` });
@@ -160,7 +179,11 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
               ? `Sidst synkroniseret: ${new Date(latestSync.finished_at).toLocaleString('da-DK')} · ${latestSync.added} nye, ${latestSync.updated} opdateret`
               : activeApplied?.applied_at
                 ? `Aktiveret: ${new Date(activeApplied.applied_at).toLocaleString('da-DK')} · synkroniserer kl. 02:30`
-                : 'Ikke aktiveret endnu – kør prøvekørsel først'}
+                : syncMode === 'loading'
+                  ? 'Henter synkroniseringsstatus…'
+                  : syncMode === 'error'
+                    ? 'FraimeWorks · Synkroniseringsstatus kunne ikke hentes'
+                    : 'Ikke aktiveret endnu – kør prøvekørsel først'}
             {draftStats.count > 0 && (
               <> · Ikke bogført i kassekladden: {draftStats.count} posteringer{draftStats.latestDate ? `, til ${draftStats.latestDate}` : ''}</>
             )}
@@ -170,7 +193,9 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
       <CardContent className="space-y-4">
         <p className="text-xs text-muted-foreground">
           Omsætning og leverandøromkostninger fra e-conomic tæller på <strong>fakturadato</strong> (ikke betalingsdato).
-          Natlig synkronisering kører automatisk kl. 02:30 dansk tid, når prøvekørslen er godkendt.
+          {syncMode === 'sync'
+            ? ' Natlig synkronisering kører automatisk kl. 02:30 dansk tid.'
+            : ' Natlig synkronisering kører automatisk kl. 02:30 dansk tid efter aktivering.'}
         </p>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -190,24 +215,29 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
         </div>
 
         <div className="flex flex-wrap gap-2">
-          {!activeApplied && (
+          {showSetup && (
             <Button size="sm" variant="outline" onClick={handleDryRun} disabled={!!busy}>
               <Play className="h-3.5 w-3.5 mr-1" />{busy === 'dry_run' ? 'Henter...' : 'Kør prøvekørsel'}
             </Button>
           )}
-          {pendingDryRun && !activeApplied && (
+          {pendingDryRun && showSetup && (
             <Button size="sm" onClick={() => setConfirmAction('apply')} disabled={!!busy}>
               <CheckCircle2 className="h-3.5 w-3.5 mr-1" />{busy === 'apply' ? 'Erstatter...' : 'Godkend og erstat'}
             </Button>
           )}
-          {activeApplied && (
+          {syncMode === 'sync' && (
             <Button size="sm" onClick={handleSyncNow} disabled={!!busy}>
               <RefreshCw className="h-3.5 w-3.5 mr-1" />{busy === 'sync' ? 'Synkroniserer...' : 'Hent fra e-conomic nu'}
             </Button>
           )}
+          {syncMode === 'error' && (
+            <Button size="sm" variant="outline" onClick={() => void refetchActivation()}>
+              <RefreshCw className="h-3.5 w-3.5 mr-1" />Hent status igen
+            </Button>
+          )}
         </div>
 
-        {pendingDryRun && !activeApplied && (
+        {pendingDryRun && showSetup && (
           <div className="space-y-3 rounded-lg border p-3 bg-muted/20">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-medium">
@@ -306,7 +336,7 @@ export default function EconomicSyncCard({ activePL, liquidityConfig, setLiquidi
         )}
       </CardContent>
 
-      <AlertDialog open={confirmAction !== null} onOpenChange={open => { if (!open) setConfirmAction(null); }}>
+      <AlertDialog open={showSetup && confirmAction !== null} onOpenChange={open => { if (!open) setConfirmAction(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <div className="flex items-center gap-2 mb-1">
