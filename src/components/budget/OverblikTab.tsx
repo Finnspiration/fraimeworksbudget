@@ -274,7 +274,19 @@ export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = 
                 <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                 <YAxis tickFormatter={v => v === 0 ? '0' : `${(v / 1000).toFixed(0)}t`} tick={{ fontSize: 11 }} />
                 <Tooltip formatter={(v: number, n: string) => [`${fmt(v)} kr`, n]} />
-                <Legend />
+                <Legend content={({ payload }) => (
+                  <div className="mt-4 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm">
+                    {payload?.map(entry => {
+                      const isBudget = String(entry.dataKey).startsWith('Budget');
+                      return (
+                        <span key={String(entry.dataKey)} className={`inline-flex items-center gap-2 ${isBudget ? 'text-muted-foreground' : ''}`}>
+                          <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: entry.color, opacity: isBudget ? 0.25 : 1 }} />
+                          {entry.value}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )} />
                 <Bar dataKey="Budget oms." fill="hsl(var(--budget-positive))" fillOpacity={0.25} radius={[3, 3, 0, 0]} />
                 <Bar dataKey="Omsætning" fill="hsl(var(--budget-positive))" radius={[3, 3, 0, 0]} />
                 <Bar dataKey="Budget udg." fill="hsl(var(--destructive))" fillOpacity={0.25} radius={[3, 3, 0, 0]} />
