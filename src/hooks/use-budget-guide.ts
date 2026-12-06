@@ -7,7 +7,7 @@ import type { PipelineJobWithCustomer } from '@/hooks/use-pipeline';
 import { useTilbudFeed } from '@/hooks/use-tilbud-feed';
 import { offerToKnownJob } from '@/lib/tilbud-utils';
 import { toast } from 'sonner';
-import { isBudgetLocked, type BudgetVersion, type RuleSnapshot } from '@/lib/budget-comparison';
+import { guideStartState, isBudgetLocked, type BudgetVersion, type RuleSnapshot } from '@/lib/budget-comparison';
 import {
   DEFAULT_BUDGET_SETTINGS,
   proposeCostRules,
@@ -368,17 +368,17 @@ export function useBudgetGuide(
   }, [tilbudFeed.data, tilbudFeed.dataUpdatedAt, year, loadingKnownJobs, loadingDrivers, loadingDrafts, loadingCosts, loadingSalaries, drafts.length, enqueue, qc, syncDraftEntries, readOnly, scopeId]);
 
   const startOrOpenDrafts = useCallback(async () => {
-    if (year <= 2026 || readOnly && versions.length > 0) return;
-    if (scopeId) return;
+    const startState = guideStartState(year, versions);
+    if (!startState.canStart || scopeId) return;
     let currentDrafts = drafts;
     if (currentDrafts.length === 0) {
       const toCreate = SCENARIOS.map(s => ({
         year,
         scenario: s.key,
-        name: `Budget ${year} (${s.label})`,
+        name: year === 2026 ? `Sandkasse ${year} (${s.label})` : `Budget ${year} (${s.label})`,
         status: 'kladde',
         is_active: false,
-        version: 1,
+        version: startState.nextVersion,
         settings: DEFAULT_BUDGET_SETTINGS as unknown as Json,
       }));
       const { data, error } = await supabase.from('budgets').insert(toCreate).select('*');

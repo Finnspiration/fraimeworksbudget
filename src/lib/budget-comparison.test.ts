@@ -1,5 +1,5 @@
 import { describe,it,expect } from 'vitest';
-import { computeScenarioFigures, computeVersionedPL, dueDatesForYear, splitTax, hasBothApprovals, isBudgetLocked, revisionIdentity, openingForYear, BUSINESS_BREAK_EVEN, BUSINESS_THRESHOLD, type RuleSnapshot, type FinancialContext, type BudgetVersion } from './budget-comparison';
+import { computeScenarioFigures, computeVersionedPL, dueDatesForYear, splitTax, hasBothApprovals, isBudgetLocked, revisionIdentity, guideStartState, openingForYear, BUSINESS_BREAK_EVEN, BUSINESS_THRESHOLD, type RuleSnapshot, type FinancialContext, type BudgetVersion } from './budget-comparison';
 import { DEFAULT_BUDGET_SETTINGS, type GuideEntry } from './budget-guide';
 import { type PLRow, type BskatRate, INIT_LIQUIDITY_CONFIG, type Transaction } from '@/data/budget-constants';
 const plRows:PLRow[]=[{t:'acct',nr:1010,moms:'U25'},{t:'total',id:'oms',sum:'range:1000-1099'},{t:'acct',nr:1310,moms:'I25'},{t:'acct',nr:2216,grp:'loen'},{t:'res',id:'res',sum:'range:1000-4999'},{t:'bal',nr:5820}];
@@ -27,4 +27,8 @@ describe('approval and revision rules',()=>{
  it('requires both distinct designated approvers, not two approvals from the same person',()=>{const a={user_id:'Finn',at:'2026-11-27'};expect(hasBothApprovals(['Finn','Charlotte'],[a])).toBe(false);expect(hasBothApprovals(['Finn','Charlotte'],[a,a])).toBe(false);expect(hasBothApprovals(['Finn','Charlotte'],[a,{...a,user_id:'Charlotte'}])).toBe(true);expect(hasBothApprovals(['Finn','Finn'],[a,a])).toBe(false);});
  it('locks approved, replaced, selected and reference budgets but not ordinary drafts',()=>{expect(isBudgetLocked({status:'godkendt',frozen:false,is_reference:false})).toBe(true);expect(isBudgetLocked({status:'erstattet',frozen:false,is_reference:false})).toBe(true);expect(isBudgetLocked({status:'kladde',frozen:true,is_reference:false})).toBe(true);expect(isBudgetLocked({status:'kladde',frozen:false,is_reference:true})).toBe(true);expect(isBudgetLocked({status:'kladde',frozen:false,is_reference:false})).toBe(false);});
  it('starts a new draft version with a parent and no inherited approvals',()=>{expect(revisionIdentity({id:'approved',version:1})).toEqual({parent_id:'approved',version:2,status:'kladde',is_active:false,approvals:[]});});
+ it('opens a separate 2026 sandbox beside the approved active budget',()=>{expect(guideStartState(2026,[{status:'godkendt',frozen:true,is_reference:false,version:1}])).toEqual({canStart:true,hasEditableDraft:false,nextVersion:2});});
+ it('opens existing editable drafts instead of creating another version',()=>{expect(guideStartState(2026,[{status:'kladde',frozen:false,is_reference:false,version:2}])).toEqual({canStart:true,hasEditableDraft:true,nextVersion:3});});
+ it('does not restart a year with a draft awaiting approval',()=>{expect(guideStartState(2026,[{status:'kladde',frozen:true,is_reference:false,version:2}]).canStart).toBe(false);});
+ it('keeps years before 2026 and approved future years without drafts closed',()=>{expect(guideStartState(2025,[]).canStart).toBe(false);expect(guideStartState(2027,[{status:'godkendt',frozen:true,is_reference:false,version:1}]).canStart).toBe(false);});
 });

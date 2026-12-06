@@ -14,6 +14,7 @@ import BudgetGuideCostsStep from '@/components/budget/BudgetGuideCostsStep';
 import BudgetGuideSalariesStep from '@/components/budget/BudgetGuideSalariesStep';
 import BudgetGuideApprovalStep from '@/components/budget/BudgetGuideApprovalStep';
 import { useBudgetComparison } from '@/hooks/use-budget-comparison';
+import { guideStartState } from '@/lib/budget-comparison';
 import type { BskatRate, LiquidityConfig, PLRow, Transaction } from '@/data/budget-constants';
 import type { FutureExpense } from '@/hooks/use-future-expenses';
 import type { PipelineJobWithCustomer } from '@/hooks/use-pipeline';
@@ -48,6 +49,7 @@ export default function BudgetGuideTab({
 
   const guide = useBudgetGuide(year, plRows, allTxns, futureExpenses, pipelineJobs, step === 2);
   const hasDrafts = guide.versions.length > 0;
+  const startState = guideStartState(year, guide.versions);
   const comparison = useBudgetComparison(guide, {year,plRows,txns:allTxns,config:liquidityConfig,rates:bskat,momsBetalt,skatPct,nReal,andenGeld});
 
   const totals = useMemo(() => {
@@ -70,7 +72,7 @@ export default function BudgetGuideTab({
     setStarting(true);
     try {
       await guide.startOrOpenDrafts();
-      toast.success(`FraimeWorks: Budgetkladder for ${year} er klar`);
+      toast.success(year === 2026 ? 'FraimeWorks: Sandkassen for 2026 er klar' : `FraimeWorks: Budgetkladder for ${year} er klar`);
       setStep(2);
     } catch (err: any) {
       toast.error(`FraimeWorks: Kunne ikke oprette kladder (${err?.message || 'ukendt fejl'})`);
@@ -90,6 +92,7 @@ export default function BudgetGuideTab({
         <div className="flex items-center gap-2">
           <Sparkles className="h-4 w-4 text-primary" />
           <span className="text-sm font-semibold">Budgetguide {year}</span>
+          {year === 2026 && startState.hasEditableDraft && <Badge variant="outline" className="text-xs">Sandkasse</Badge>}
           {hasDrafts && <Badge variant="secondary" className="text-xs">{guide.viewBudget?.scenario} · {guide.readOnly ? 'Låst' : 'Kladde'} · v{guide.viewBudget?.version}</Badge>}
         </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
@@ -142,6 +145,14 @@ export default function BudgetGuideTab({
             <p className="text-sm text-muted-foreground">
               Vælg regnskabsår. Guiden opretter tre budgetkladder (Forsigtig, Forventet og Ambitiøs) med fælles opgaver, omkostninger og løn. Nye forløb følger scenariets faktor og sæsonprofil.
             </p>
+            {year === 2026 && (
+              <div className="rounded-md border border-primary/20 bg-primary/5 p-3 space-y-1">
+                <p className="text-sm font-medium">Sandkasse for 2026</p>
+                <p className="text-xs text-muted-foreground">
+                  De tre kladder ligger ved siden af det aktive, godkendte 2026-budget. Oprettelse og redigering ændrer ikke tallene i Resultatopgørelse eller Overblik. Det aktive budget skiftes først, hvis et scenarie vælges og godkendes af begge godkendere.
+                </p>
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-3">
               <Select value={String(year)} onValueChange={v => onSelectYear(Number(v))}>
                 <SelectTrigger className="w-[120px] h-9 text-sm" aria-label="Vælg budgetår i guiden"><SelectValue /></SelectTrigger>
@@ -151,9 +162,9 @@ export default function BudgetGuideTab({
                   ))}
                 </SelectContent>
               </Select>
-              <Button onClick={handleStart} disabled={starting || guide.isLoading || year<=2026 || guide.readOnly && hasDrafts}>
+              <Button onClick={handleStart} disabled={starting || guide.isLoading || !startState.canStart}>
                 {starting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                {hasDrafts ? `Åbn budgetkladder for ${year}` : `Opret budgetkladder for ${year}`}
+                {startState.hasEditableDraft ? `Åbn budgetkladder for ${year}` : year === 2026 && hasDrafts ? 'Opret sandkasse for 2026' : `Opret budgetkladder for ${year}`}
               </Button>
             </div>
           </CardContent>

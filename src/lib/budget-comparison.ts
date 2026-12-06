@@ -25,6 +25,13 @@ export function hasBothApprovals(approvers: string[], approvals: Approval[]) {
 export function revisionIdentity(b: Pick<BudgetVersion,'id'|'version'>) {
   return { parent_id: b.id, version: b.version + 1, status: 'kladde', is_active: false, approvals: [] };
 }
+/** 2026 may open a separate three-scenario sandbox without touching its active approved budget. */
+export function guideStartState(year: number, budgets: Pick<BudgetVersion,'status'|'frozen'|'is_reference'|'version'>[]) {
+  const hasDraftVersion = budgets.some(b => b.status === 'kladde' && !b.is_reference);
+  const hasEditableDraft = budgets.some(b => b.status === 'kladde' && !b.is_reference && !b.frozen);
+  const canStart = year >= 2026 && (hasEditableDraft || (!hasDraftVersion && (budgets.length === 0 || year === 2026)));
+  return { canStart, hasEditableDraft, nextVersion: Math.max(0, ...budgets.map(b => b.version)) + 1 };
+}
 export function budgetMap(entries: GuideEntry[]) {
   const result: Record<number,number[]> = {};
   for (const e of entries) { if (!result[e.konto]) result[e.konto] = months(); result[e.konto][e.month_index] = Number(e.amount); }
