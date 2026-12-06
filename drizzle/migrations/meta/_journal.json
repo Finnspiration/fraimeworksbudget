@@ -85,6 +85,13 @@
       "when": 1795802863468,
       "tag": "0011_round_budget_tax_instalments",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796587260977,
+      "tag": "0012_budget_2026_sandbox",
+      "breakpoints": true
     }
   ]
 }

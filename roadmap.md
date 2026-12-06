@@ -4,3 +4,9 @@
 - [x] Secure two-person approval, approver settings, locking and version snapshots.
 - [x] Revision creation and original/revised follow-up in Resultat and Overblik.
 - [x] Tests, 2026 baseline, authenticated end-to-end verification and save.
+
+# 2026-sandkasse
+
+- [x] Tre separate kladde-scenarier ved siden af det aktive 2026-budget.
+- [x] Sikker oprettelse og redigering uden ændringer til originalbudgettet.
+- [x] Alle syv trin, regressionstests og originalbudgettets kontrolsum verificeret.

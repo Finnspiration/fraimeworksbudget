@@ -372,18 +372,24 @@ export function useBudgetGuide(
     if (!startState.canStart || scopeId) return;
     let currentDrafts = drafts;
     if (currentDrafts.length === 0) {
-      const toCreate = SCENARIOS.map(s => ({
-        year,
-        scenario: s.key,
-        name: year === 2026 ? `Sandkasse ${year} (${s.label})` : `Budget ${year} (${s.label})`,
-        status: 'kladde',
-        is_active: false,
-        version: startState.nextVersion,
-        settings: DEFAULT_BUDGET_SETTINGS as unknown as Json,
-      }));
-      const { data, error } = await supabase.from('budgets').insert(toCreate).select('*');
-      if (error) throw error;
-      currentDrafts = (data || []) as GuideDraft[];
+      if (year === 2026) {
+        const { data, error } = await supabase.rpc('budget_start_sandbox', { _year: year });
+        if (error) throw error;
+        currentDrafts = (data || []) as GuideDraft[];
+      } else {
+        const toCreate = SCENARIOS.map(s => ({
+          year,
+          scenario: s.key,
+          name: `Budget ${year} (${s.label})`,
+          status: 'kladde',
+          is_active: false,
+          version: startState.nextVersion,
+          settings: DEFAULT_BUDGET_SETTINGS as unknown as Json,
+        }));
+        const { data, error } = await supabase.from('budgets').insert(toCreate).select('*');
+        if (error) throw error;
+        currentDrafts = (data || []) as GuideDraft[];
+      }
     }
 
     let currentCostRules = costRules;
