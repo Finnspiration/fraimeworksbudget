@@ -23,6 +23,9 @@ interface Props {
 }
 
 export default function BudgetGuideOffersSection({ year, jobs, offers, settings, fetching, error, lastFetchedAt, onRefresh, onUpdate }: Props) {
+  const isCounted = (job: KnownJob) => job.included && !job.missing_from_feed;
+  const includedJobs = jobs.filter(isCounted);
+
   return (
     <Card>
       <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-3 pb-3">
@@ -41,16 +44,20 @@ export default function BudgetGuideOffersSection({ year, jobs, offers, settings,
         {error && <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 text-destructive text-sm p-3">FraimeWorks: {error.message}</div>}
         {fetching && <p role="status" className="text-xs text-muted-foreground">FraimeWorks: Henter tilbud…</p>}
         {!fetching && !error && jobs.length === 0 && <p className="text-sm text-muted-foreground py-4">Ingen afsendte eller accepterede tilbud.</p>}
-        {jobs.map(job => {
+        {jobs.length > 0 && <p className="text-xs text-muted-foreground">{includedJobs.length} tilbud medtages i budgettet</p>}
+        {!fetching && !error && jobs.length > 0 && includedJobs.length === 0 && (
+          <p className="rounded-lg border border-dashed py-6 text-center text-sm text-muted-foreground">Alle tilbud er fravalgt og medregnes ikke.</p>
+        )}
+        {includedJobs.map(job => {
           const offer = offers.find(o => o.id === job.source_id);
           const manualMonth = offer ? computeOfferSchedule(offer, year).needsMonth : job.needs_month;
           const probability = knownJobProbability(job, 'forventet', settings);
           const yearAmount = job.needs_month || job.missing_from_feed ? 0 : job.amount * sumArr(job.months.map(m => m.share));
           return (
-            <div key={job.source_id} className={`rounded-lg border p-3 space-y-3 ${!job.included || job.missing_from_feed ? 'opacity-60' : ''}`}>
+            <div key={job.source_id} className={`rounded-lg border p-3 space-y-3 ${!isCounted(job) ? 'opacity-60' : ''}`}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex items-start gap-2.5 min-w-0">
-                  <Checkbox aria-label={`Medtag tilbud ${job.title}`} checked={job.included} disabled={job.missing_from_feed}
+                  <Checkbox aria-label={`Medtag tilbud ${job.title}`} checked={isCounted(job)} disabled={job.missing_from_feed}
                     onCheckedChange={checked => onUpdate({ ...job, included: checked === true })} />
                   <div className="min-w-0">
                     <p className="text-sm font-medium break-words">{job.title}</p>
@@ -58,7 +65,7 @@ export default function BudgetGuideOffersSection({ year, jobs, offers, settings,
                     <div className="flex flex-wrap gap-1.5 mt-1.5">
                       <Badge variant={job.offer_status === 'accepteret' ? 'secondary' : 'outline'}>{job.offer_status === 'accepteret' ? 'Accepteret' : 'Sendt'}</Badge>
                       {job.missing_from_feed && <Badge variant="outline">Ikke længere i tilbuds-appen</Badge>}
-                      {job.needs_month && <Badge variant="destructive">Mangler måned</Badge>}
+                      {job.needs_month && !job.missing_from_feed && <Badge variant="destructive">Mangler måned</Badge>}
                     </div>
                   </div>
                 </div>

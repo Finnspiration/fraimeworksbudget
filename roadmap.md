@@ -10,3 +10,7 @@
 - [x] Tre separate kladde-scenarier ved siden af det aktive 2026-budget.
 - [x] Sikker oprettelse og redigering uden ændringer til originalbudgettet.
 - [x] Alle syv trin, regressionstests og originalbudgettets kontrolsum verificeret.
+
+# Tilbudsfravalg
+
+- [x] Fjern fravalgte og udgåede tilbud helt fra budgetguidens liste og test 0 kr. i budgettet.

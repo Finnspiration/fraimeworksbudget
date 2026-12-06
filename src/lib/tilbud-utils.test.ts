@@ -65,6 +65,10 @@ describe('offer budget allocation', () => {
     const job = offerToKnownJob(offer(), 2027);
     expect(revenue([{ ...job, missing_from_feed: true }])).toBe(0);
   });
+  it('an offer the user deselects contributes exactly 0 to the budget', () => {
+    const job = offerToKnownJob(offer(), 2027);
+    expect(revenue([{ ...job, included: false }])).toBe(0);
+  });
   it('suggests a pipeline link only when customer names match', () => {
     expect(suggestOfferForPipeline('  EXAMPLE A/S ', [offer()])?.id).toBe('offer-1');
     expect(suggestOfferForPipeline('Different customer', [offer()])).toBeNull();
