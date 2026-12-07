@@ -292,6 +292,7 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
     );
     if (liqCollapsed) return nodes;
     liquidityRows.forEach(row => {
+      if (row.id === 'liq_andengeld') return;
       const isSaldo = row.id === 'liq_drift';
       const isNet = row.id === 'liq_nettomoms';
       const bgClass = isSaldo ? 'bg-primary/5 font-semibold' : isNet ? 'bg-secondary/40 font-medium' : '';
@@ -306,7 +307,7 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
       nodes.push(
         <tr key={row.id} className={`hover:bg-secondary/30 border-b border-border/30 ${bgClass}`}>
           <td className="px-2 py-1 text-xs text-muted-foreground tabular-nums w-12 sticky left-0 z-20 bg-card" />
-          <td className="px-2 py-1 text-xs truncate max-w-[220px] sticky left-[48px] z-20 bg-card border-r border-border/30">{row.label}</td>
+          <td className="px-2 py-1 text-xs truncate max-w-[220px] sticky left-[48px] z-20 bg-card border-r border-border/30">{row.id === 'liq_moms_betalt' ? 'Betalt moms' : row.label}</td>
           {Array.from({ length: 12 }, (_, i) => {
             const vr = row.r[i], vb = row.b[i];
             return [
