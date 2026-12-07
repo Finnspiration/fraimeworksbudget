@@ -1,5 +1,6 @@
 import { describe,it,expect } from 'vitest';
-import { computeScenarioFigures, computeVersionedPL, dueDatesForYear, splitTax, hasBothApprovals, isBudgetLocked, revisionIdentity, guideStartState, openingForYear, BUSINESS_BREAK_EVEN, BUSINESS_THRESHOLD, type RuleSnapshot, type FinancialContext, type BudgetVersion } from './budget-comparison';
+import { computeScenarioFigures, computeVersionedPL, dueDatesForYear, splitTax, hasBothApprovals, isBudgetLocked, revisionIdentity, guideStartState, openingForYear, scenarioBudgetRows, BUSINESS_BREAK_EVEN, BUSINESS_THRESHOLD, type RuleSnapshot, type FinancialContext, type BudgetVersion } from './budget-comparison';
+import { computeBudgetMomsPerMonth } from './budget-utils';
 import { DEFAULT_BUDGET_SETTINGS, type GuideEntry } from './budget-guide';
 import { type PLRow, type BskatRate, INIT_LIQUIDITY_CONFIG, type Transaction } from '@/data/budget-constants';
 const plRows:PLRow[]=[{t:'acct',nr:1010,moms:'U25'},{t:'total',id:'oms',sum:'range:1000-1099'},{t:'acct',nr:1310,moms:'I25'},{t:'acct',nr:2216,grp:'loen'},{t:'res',id:'res',sum:'range:1000-4999'},{t:'bal',nr:5820}];
@@ -32,6 +33,24 @@ describe('approval and revision rules',()=>{
  it('does not restart a year with a draft awaiting approval',()=>{expect(guideStartState(2026,[{status:'kladde',frozen:true,is_reference:false,version:2}]).canStart).toBe(false);});
  it('keeps years before 2026 and approved future years without drafts closed',()=>{expect(guideStartState(2025,[]).canStart).toBe(false);expect(guideStartState(2027,[{status:'godkendt',frozen:true,is_reference:false,version:1}]).canStart).toBe(false);});
 });
-describe('VAT payments per accounting year',()=>{
- it('uses only the carried year\'s own VAT payments for the opening balance',()=>{const b={id:'prev',year:2026,is_active:true} as BudgetVersion;const base={year:2027,budgets:[b],entries:{prev:[]},txns:[] as Transaction[],plRows,config:{...INIT_LIQUIDITY_CONFIG,primoSaldo:100000,driftskontoKonti:[5820]},rates:[],momsBetalt:[0,0,0,0],nReal:12,andenGeld:0};const none=openingForYear({...base,momsByYear:{2027:[9000,9000,0,0]}});const paid=openingForYear({...base,momsByYear:{2026:[0,0,0,0],2027:[9000,9000,0,0]}});expect(none.opening).toBe(paid.opening);});
+describe('VAT payments per accounting year',()=>{ it('uses only the carried year\'s own VAT payments for the opening balance',()=>{const b={id:'prev',year:2026,is_active:true} as BudgetVersion;const base={year:2027,budgets:[b],entries:{prev:[]},txns:[] as Transaction[],plRows,config:{...INIT_LIQUIDITY_CONFIG,primoSaldo:100000,driftskontoKonti:[5820]},rates:[],momsBetalt:[0,0,0,0],nReal:12,andenGeld:0};const none=openingForYear({...base,momsByYear:{2027:[9000,9000,0,0]}});const paid=openingForYear({...base,momsByYear:{2026:[0,0,0,0],2027:[9000,9000,0,0]}});expect(none.opening).toBe(paid.opening);});
+});
+
+describe('Scenario budget rows shown in Skat & Moms',()=>{
+ const row=(o:Partial<BudgetVersion>&{id:string;year:number;scenario:string;version:number})=>({status:'kladde',is_active:false,frozen:false,is_reference:false,parent_id:null,name:'',settings:null,approvals:null,rule_snapshot:null,financial_context:null,...o}) as BudgetVersion;
+ it('uses the newest non-reference version, not the approved budget beside it',()=>{
+  const budgets=[row({id:'a',year:2026,scenario:'forventet',version:1,status:'godkendt',is_active:true}),row({id:'b',year:2026,scenario:'forsigtig',version:2}),row({id:'c',year:2026,scenario:'forventet',version:2}),row({id:'d',year:2026,scenario:'ambitiøs',version:2})];
+  expect(scenarioBudgetRows(budgets,2026).map(b=>[b.scenario,b.version])).toEqual([['forsigtig',2],['forventet',2],['ambitiøs',2]]);
+ });
+ it('returns nothing for a year without budget rows',()=>{expect(scenarioBudgetRows([row({id:'a',year:2027,scenario:'forventet',version:1})],2026)).toEqual([]);});
+ it('fills a scenario the newest version lacks from its reference row',()=>{
+  const budgets=[row({id:'a',year:2027,scenario:'forventet',version:2}),row({id:'r',year:2027,scenario:'forsigtig',version:1,is_reference:true})];
+  expect(scenarioBudgetRows(budgets,2027).map(b=>[b.id,b.is_reference])).toEqual([['r',true],['a',false]]);
+ });
+ it('estimates different VAT for two scenarios because each has its own budget entries',()=>{
+  const low=computeVersionedPL({},{1010:Array(12).fill(10000),1310:Array(12).fill(-2000)},plRows);
+  const high=computeVersionedPL({},{1010:Array(12).fill(20000),1310:Array(12).fill(-4000)},plRows);
+  expect(computeBudgetMomsPerMonth(low,plRows).salgs[0]).toBe(2500);
+  expect(computeBudgetMomsPerMonth(high,plRows).salgs[0]).toBe(5000);
+ });
 });

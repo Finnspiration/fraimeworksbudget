@@ -32,6 +32,18 @@ export function guideStartState(year: number, budgets: Pick<BudgetVersion,'statu
   const canStart = year >= 2026 && (hasEditableDraft || (!hasDraftVersion && (budgets.length === 0 || year === 2026)));
   return { canStart, hasEditableDraft, nextVersion: Math.max(0, ...budgets.map(b => b.version)) + 1 };
 }
+/** One budget row per scenario for the year: the newest non-reference version, plus reference rows for scenarios it lacks. */
+export function scenarioBudgetRows(budgets: BudgetVersion[], year: number): BudgetVersion[] {
+  const own = budgets.filter(b => b.year === year && !b.is_reference);
+  const version = Math.max(0, ...own.map(b => b.version));
+  const rows = version ? own.filter(b => b.version === version) : [];
+  const seen = new Set(rows.map(b => b.scenario));
+  for (const b of budgets.filter(b => b.year === year && b.is_reference && !seen.has(b.scenario))) {
+    rows.push(b);
+    seen.add(b.scenario);
+  }
+  return SCENARIOS.map(s => rows.find(r => r.scenario === s)).filter((b): b is BudgetVersion => Boolean(b));
+}
 export function budgetMap(entries: GuideEntry[]) {
   const result: Record<number,number[]> = {};
   for (const e of entries) { if (!result[e.konto]) result[e.konto] = months(); result[e.konto][e.month_index] = Number(e.amount); }

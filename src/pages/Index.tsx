@@ -2,8 +2,9 @@ import { useState, useMemo } from 'react';
 import logo from '@/assets/logo.png';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { useDbState } from '@/hooks/use-db-state';
-import { computeVersionedPL } from '@/lib/budget-comparison';
+import { computeVersionedPL, type BudgetVersion } from '@/lib/budget-comparison';
 import { computePL, getRevenueAccounts } from '@/lib/budget-utils';
+import { useScenarioBudgets } from '@/hooks/use-scenario-budgets';
 import OverblikTab from '@/components/budget/OverblikTab';
 import ResultatTab from '@/components/budget/ResultatTab';
 import SkatTab from '@/components/budget/SkatTab';
@@ -28,6 +29,13 @@ export default function Index() {
   const [tab, setTab] = useState('overblik');
   const { data: pipelineJobs = [] } = usePipelineJobs();
   const { activeExpenses, matchAgainstTransactions } = useFutureExpenses();
+  const [skatScenario, setSkatScenario] = useState<string | null>(null);
+  const scenarioBudgets = useScenarioBudgets(
+    state.selectedYear,
+    state.activePL,
+    state.realized,
+    state.budgets as unknown as BudgetVersion[]
+  );
 
   // Build future expenses budget map (konto → 12-month array of sums)
   const futureExpensesBudget = useMemo(() => {
@@ -179,6 +187,7 @@ export default function Index() {
               virksomhedstype={state.virksomhedstype} setVirksomhedstype={state.setVirksomhedstype}
               budgetMode={state.budgetMode} setBudgetMode={state.setBudgetMode}
               liquidityConfig={state.liquidityConfig} setLiquidityConfig={state.setLiquidityConfig}
+              scenarios={scenarioBudgets.scenarios} scenario={skatScenario} onScenarioChange={setSkatScenario}
               year={state.selectedYear} />
           </TabsContent>
           <TabsContent value="udgifter">

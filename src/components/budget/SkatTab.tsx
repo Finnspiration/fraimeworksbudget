@@ -10,6 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Checkbox } from '@/components/ui/checkbox';
 import { ChevronsUpDown } from 'lucide-react';
 import type { Transaction, BskatRate, PLRow } from '@/data/budget-constants';
+import type { ScenarioBudgetOption } from '@/hooks/use-scenario-budgets';
 
 interface Props {
   pl: Record<string | number, PLValues>;
@@ -31,9 +32,12 @@ interface Props {
   liquidityConfig: LiquidityConfig;
   setLiquidityConfig: (v: LiquidityConfig) => void;
   year: number;
+  scenarios?: ScenarioBudgetOption[];
+  scenario?: string | null;
+  onScenarioChange?: (v: string | null) => void;
 }
 
-export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMomsBetalt, bskat, setBskat, andenGeld, setAndenGeld, skatPct, setSkatPct, virksomhedstype, setVirksomhedstype, budgetMode, setBudgetMode, liquidityConfig, setLiquidityConfig, year }: Props) {
+export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMomsBetalt, bskat, setBskat, andenGeld, setAndenGeld, skatPct, setSkatPct, virksomhedstype, setVirksomhedstype, budgetMode, setBudgetMode, liquidityConfig, setLiquidityConfig, year, scenarios = [], scenario = null, onScenarioChange }: Props) {
   const quarters = useMemo(() => [
     { id: 1, label: 'Q1 Jan-Mar', months: [0, 1, 2], forfald: `01-07-${year}` },
     { id: 2, label: 'Q2 Apr-Jun', months: [3, 4, 5], forfald: `01-10-${year}` },
@@ -45,8 +49,15 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
     setBskat(prev => prev.map((r, j) => j === i ? { ...r, [field]: val } : r));
 
   // Budget-moms + realiseret moms via shared helpers (samme kilde som ResultatTab)
+  const selectedScenario = scenarios.find(s => s.scenario === scenario) ?? null;
+  const calcPL = selectedScenario ? selectedScenario.pl : pl;
+  const scenarioBadge = selectedScenario && (
+    <Badge variant="outline" className="ml-2 align-middle text-xs font-normal">
+      {selectedScenario.label} · v{selectedScenario.version}{selectedScenario.isReference ? ' · reference' : ''}
+    </Badge>
+  );
   const { salgs: budgetSalgsMomsPerMonth, kob: budgetKobsMomsPerMonth } = useMemo(
-    () => computeBudgetMomsPerMonth(pl, activePL), [pl, activePL]
+    () => computeBudgetMomsPerMonth(calcPL, activePL), [calcPL, activePL]
   );
   const { salgs: realSalgsMomsPerMonth, kob: realKobsMomsPerMonth } = useMemo(
     () => computeRealMomsPerMonth(txns, activePL, year), [txns, activePL, year]
@@ -58,11 +69,11 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
   const combinedKobsMoms = (months: number[]) =>
     months.reduce((s, m) => s + (m < nReal ? realKobsMomsPerMonth[m] : budgetKobsMomsPerMonth[m]), 0);
 
-  const omsRow = pl['oms'] as PLValues | undefined;
+  const omsRow = calcPL['oms'] as PLValues | undefined;
 
   const totalBskatSkyldigt = bskat.reduce((s, r) => s + Number(r.belob || 0), 0);
   const totalBskatBetalt = bskat.reduce((s, r) => s + Number(r.betalt || 0), 0);
-  const resRow = pl['res'] as PLValues | undefined;
+  const resRow = calcPL['res'] as PLValues | undefined;
   const projRes = resRow ? MONTHS.reduce((s, _, i) => s + (i < nReal ? resRow.r[i] : resRow.b[i]), 0) : 0;
   const estimSkat = Math.max(0, projRes * (skatPct / 100));
   const restskat = estimSkat - totalBskatBetalt;
@@ -92,9 +103,35 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
         {isDynamic && <Badge variant="secondary" className="text-xs">Rolling forecast</Badge>}
       </div>
 
+      {/* Valg af hvilket budget estimaterne beregnes på */}
+      {scenarios.length > 0 && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-semibold">📊 Budgetgrundlag for estimater</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <ToggleGroup
+              type="single"
+              value={selectedScenario ? selectedScenario.scenario : 'active'}
+              onValueChange={v => { if (!v) return; onScenarioChange?.(v === 'active' ? null : v); }}
+            >
+              <ToggleGroupItem value="active" className="text-xs">Aktivt budget</ToggleGroupItem>
+              {scenarios.map(s => (
+                <ToggleGroupItem key={s.scenario} value={s.scenario} className="text-xs">{s.label}</ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            <p className="text-xs text-muted-foreground">
+              {selectedScenario
+                ? `FraimeWorks: Moms og skat beregnes på "${selectedScenario.label}" (v${selectedScenario.version}${selectedScenario.isReference ? ', reference' : ''}). Bogførte måneder forbliver bogførte.`
+                : 'FraimeWorks: Moms og skat beregnes på det aktive budget. Vælg et scenarie for at se estimaterne for det budget.'}
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-semibold">📋 Momsafregning {year}</CardTitle>
+          <CardTitle className="text-sm font-semibold">📋 Momsafregning {year}{scenarioBadge}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="overflow-auto">
@@ -154,7 +191,7 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
       {/* Estimeret moms pr. måned */}
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-semibold">📅 Estimeret moms pr. måned</CardTitle>
+          <CardTitle className="text-sm font-semibold">📅 Estimeret moms pr. måned{scenarioBadge}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="overflow-auto">
@@ -266,7 +303,7 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
 
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-semibold">📅 Estimeret skat pr. måned</CardTitle>
+          <CardTitle className="text-sm font-semibold">📅 Estimeret skat pr. måned{scenarioBadge}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="overflow-auto">
@@ -315,7 +352,7 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold">📊 Beregnet årets skat</CardTitle>
+            <CardTitle className="text-sm font-semibold">📊 Beregnet årets skat{scenarioBadge}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex items-center gap-2 text-sm">
