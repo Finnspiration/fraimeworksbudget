@@ -6,5 +6,5 @@
 - Draft regeneration atomically replaces non-overridden entries under a per-year lock; immutable version snapshots retain rules and financial context while revisions use budget-scoped copied rules.
 - Future-year scenario and follow-up liquidity reuse the shared VAT/cashflow calculation with explicit settlement schedules and prior-year projected opening balances; the 2026 default calculation path remains unchanged.
 - Resolve e-conomic activation with a dedicated applied/non-undone query, never the limited recent-run history; loading or failed status must not enable initial replacement.
-- Owner withdrawals use OWNER_DRAW_KONTI in comparison and SkatTab and the matching account exclusions in budget_transfer_tax, so preview, break-even and transfer use the same non-deductible draw basis.
+- Owner withdrawals (the proprietor's draw only; payroll salaries are deductible) use OWNER_DRAW_KONTI in comparison and SkatTab and the matching account exclusions in budget_transfer_tax, so preview, break-even and transfer use the same non-deductible draw basis.
 - Prior-year repayment plans use year-scoped settings and pure repayment helpers; enabled plans replace carried Q3/Q4 VAT and affect forecast bank cash only, while frozen comparisons retain their captured plan and actual bank movements remain untouched.

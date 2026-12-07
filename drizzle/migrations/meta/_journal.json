@@ -127,6 +127,13 @@
       "when": 1796648855425,
       "tag": "0017_tax_basis_adds_back_both_private_draws",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796650650959,
+      "tag": "0018_tax_basis_finn_salary_deductible",
+      "breakpoints": true
     }
   ]
 }

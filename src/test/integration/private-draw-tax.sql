@@ -22,12 +22,12 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub',second_user::text,true);
   PERFORM public.budget_lifecycle(b,'approve');
   PERFORM public.budget_transfer_tax(b);
-  IF (SELECT sum(belob) FROM public.bskat_rates WHERE year=2096)<>19800.22 THEN RAISE EXCEPTION 'Private draws incorrectly deducted from tax basis'; END IF;
-  IF (SELECT belob FROM public.bskat_rates WHERE year=2096 AND forfald='20-01-2096')<>6600.07 THEN RAISE EXCEPTION 'January split differs from preview'; END IF;
-  IF (SELECT belob FROM public.bskat_rates WHERE year=2096 AND forfald='01-03-2096')<>6600.07 THEN RAISE EXCEPTION 'March split differs from preview'; END IF;
-  IF (SELECT belob FROM public.bskat_rates WHERE year=2096 AND forfald='10-11-2096')<>6600.08 THEN RAISE EXCEPTION 'November rounding differs from preview'; END IF;
+  IF (SELECT sum(belob) FROM public.bskat_rates WHERE year=2096)<>17050.22 THEN RAISE EXCEPTION 'Tax basis must add back 2216 only and deduct Finns gross salary'; END IF;
+  IF (SELECT belob FROM public.bskat_rates WHERE year=2096 AND forfald='20-01-2096')<>5683.41 THEN RAISE EXCEPTION 'January split differs from preview'; END IF;
+  IF (SELECT belob FROM public.bskat_rates WHERE year=2096 AND forfald='01-03-2096')<>5683.41 THEN RAISE EXCEPTION 'March split differs from preview'; END IF;
+  IF (SELECT belob FROM public.bskat_rates WHERE year=2096 AND forfald='10-11-2096')<>5683.40 THEN RAISE EXCEPTION 'November rounding differs from preview'; END IF;
   IF (SELECT betalt FROM public.bskat_rates WHERE year=2096 AND forfald='20-01-2096')<>100 THEN RAISE EXCEPTION 'Existing payment changed'; END IF;
   RAISE EXCEPTION USING ERRCODE='ZX001',MESSAGE='rollback';
- EXCEPTION WHEN SQLSTATE 'ZX001' THEN RAISE NOTICE 'PASS: both private draws added back; per-date tax split agrees with preview; payment preserved; all test writes rolled back';
+ EXCEPTION WHEN SQLSTATE 'ZX001' THEN RAISE NOTICE 'PASS: only Charlottes draw added back, Finns gross salary deducted; per-date tax split agrees with preview; payment preserved; all test writes rolled back';
  END;
 END $$;

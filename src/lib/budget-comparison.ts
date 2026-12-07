@@ -16,7 +16,8 @@ export const SCENARIO_LABELS = { forsigtig: 'Forsigtig', forventet: 'Forventet',
 export const BUSINESS_BREAK_EVEN = 47800;
 export const BUSINESS_THRESHOLD = 60000;
 /** Charlotte and Finn's withdrawals are private draws: shown separately but added back to the B-skat basis. */
-export const OWNER_DRAW_KONTI = [2216, 2217];
+// Charlotte's withdrawal (2216) is a private draw. Finn's 2217 is gross salary via Danløn and deductible.
+export const OWNER_DRAW_KONTI = [2216];
 const months = () => new Array<number>(12).fill(0);
 
 export function isBudgetLocked(b: Pick<BudgetVersion, 'status' | 'frozen' | 'is_reference'>) {

@@ -32,3 +32,7 @@
 
 - [x] Samme skattemæssige behandling af Finns og Charlottes udbetaling i estimater, break-even og B-skat-overførsel.
 - [x] 118 tests og indlogget kontrol; overførsel testet pr. dato med rollback uden varige ændringer til rater.
+
+# Finns løn via Danløn
+
+- [x] Finns bruttoløn (2217) er fradragsberettiget lønudgift i estimater, break-even og B-skat-overførsel; kun Charlottes udbetaling er privatudtræk.

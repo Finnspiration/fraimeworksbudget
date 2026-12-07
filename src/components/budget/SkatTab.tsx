@@ -79,7 +79,7 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
   const totalBskatSkyldigt = bskat.reduce((s, r) => s + Number(r.belob || 0), 0);
   const totalBskatBetalt = bskat.reduce((s, r) => s + Number(r.betalt || 0), 0);
   const resRow = calcPL['res'] as PLValues | undefined;
-  // Charlotte and Finn's withdrawals (2216/2217) are private draws, not deductible.
+  // Charlotte's withdrawal (2216) is a private draw, not deductible; Finn's gross salary (Danløn) is deductible.
   const drawAt = (i: number) => OWNER_DRAW_KONTI.reduce((s, k) => { const v = calcPL[k] as PLValues | undefined; return s + (v ? -(i < nReal ? v.r[i] : v.b[i]) : 0); }, 0);
   const resAt = (i: number) => (resRow ? (i < nReal ? resRow.r[i] : resRow.b[i]) : 0) + drawAt(i);
   const projRes = MONTHS.reduce((s, _, i) => s + resAt(i), 0);
@@ -369,7 +369,7 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
               <input type="number" value={skatPct} onChange={e => setSkatPct(Number(e.target.value))}
                 className="w-20 text-right border border-border rounded px-2 py-1 text-primary bg-secondary font-bold tabular-nums" />
             </div>
-            <p className="text-sm">Skattegrundlag før Finns og Charlottes privatudtræk: <span className="font-semibold tabular-nums">{fmt(projRes)} kr</span></p>
+            <p className="text-sm">Skattegrundlag (resultat før Charlottes privatudtræk; Finns bruttoløn er trukket fra): <span className="font-semibold tabular-nums">{fmt(projRes)} kr</span></p>
             <p className="text-sm">Estimeret skat: <span className="font-semibold tabular-nums">{fmt(estimSkat)} kr</span></p>
             <p className="text-sm">Betalt aconto: <span className="font-semibold tabular-nums">{fmt(totalBskatBetalt)} kr</span></p>
             <p className={`text-sm font-bold ${restskat > 0 ? 'text-destructive' : 'text-[hsl(var(--budget-positive))]'}`}>
