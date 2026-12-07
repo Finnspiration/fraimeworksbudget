@@ -39,6 +39,8 @@ export default function ImportTab({ txns, setTxns, customPL, liquidityConfig, se
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState('all');
   const [filterMoms, setFilterMoms] = useState('all');
+  const [filterKonto, setFilterKonto] = useState<number | null>(null);
+  const [filterKontoOpen, setFilterKontoOpen] = useState(false);
   const [filterDateFrom, setFilterDateFrom] = useState('');
   const [filterDateTo, setFilterDateTo] = useState('');
   const [editingMoms, setEditingMoms] = useState<number | null>(null);
@@ -48,6 +50,7 @@ export default function ImportTab({ txns, setTxns, customPL, liquidityConfig, se
   const acctList = useMemo(() => activePL.filter(r => (r.t === 'acct' || r.t === 'bal') && r.nr), [activePL]);
   const acctMap = useMemo(() => new Map(acctList.map(r => [r.nr!, r.lbl || ''])), [acctList]);
   const [kontoPopoverOpen, setKontoPopoverOpen] = useState<number | null>(null);
+  const filterAccounts = useMemo(() => Array.from(new Set(txns.map(t => t.konto))).sort((a, b) => a - b), [txns]);
 
   // Unique types for filter dropdown
   const uniqueTypes = useMemo(() => {
@@ -70,6 +73,7 @@ export default function ImportTab({ txns, setTxns, customPL, liquidityConfig, se
       );
     }
     if (filterType !== 'all') result = result.filter(t => t.type === filterType);
+    if (filterKonto !== null) result = result.filter(t => t.konto === filterKonto);
     if (filterMoms !== 'all') result = result.filter(t => filterMoms === 'none' ? !t.moms : t.moms === filterMoms);
     if (filterDateFrom) result = result.filter(t => t.dato >= filterDateFrom);
     if (filterDateTo) result = result.filter(t => t.dato <= filterDateTo);
@@ -85,7 +89,7 @@ export default function ImportTab({ txns, setTxns, customPL, liquidityConfig, se
       return sortDir === 'asc' ? cmp : -cmp;
     });
     return result;
-  }, [txns, searchTerm, filterType, filterMoms, filterDateFrom, filterDateTo, sortKey, sortDir]);
+  }, [txns, searchTerm, filterType, filterKonto, filterMoms, filterDateFrom, filterDateTo, sortKey, sortDir]);
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
@@ -121,6 +125,35 @@ export default function ImportTab({ txns, setTxns, customPL, liquidityConfig, se
                   <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                   <Input placeholder="Søg i posteringer…" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="pl-9 h-9 text-sm" />
                 </div>
+                <Popover open={filterKontoOpen} onOpenChange={setFilterKontoOpen}>
+                  <PopoverTrigger asChild>
+                    <Button variant="outline" role="combobox" aria-label="Filtrer efter konto" aria-expanded={filterKontoOpen} className="w-[240px] max-w-full h-9 justify-between text-sm font-normal">
+                      <span className="truncate">{filterKonto === null ? 'Alle konti' : `${filterKonto} ${acctMap.get(filterKonto) || 'Ukendt konto'}`}</span>
+                      <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-[300px] max-w-[calc(100vw-2rem)] p-0" align="start">
+                    <Command>
+                      <CommandInput placeholder="Søg kontonummer eller navn…" />
+                      <CommandList>
+                        <CommandEmpty>Ingen konto fundet</CommandEmpty>
+                        <CommandGroup>
+                          <CommandItem value="Alle konti" onSelect={() => { setFilterKonto(null); setFilterKontoOpen(false); }}>
+                            <Check className={`mr-2 h-4 w-4 ${filterKonto === null ? 'opacity-100' : 'opacity-0'}`} />
+                            Alle konti
+                          </CommandItem>
+                          {filterAccounts.map(konto => (
+                            <CommandItem key={konto} value={`${konto} ${acctMap.get(konto) || 'Ukendt konto'}`} onSelect={() => { setFilterKonto(konto); setFilterKontoOpen(false); }}>
+                              <Check className={`mr-2 h-4 w-4 ${filterKonto === konto ? 'opacity-100' : 'opacity-0'}`} />
+                              <span className="font-mono mr-2">{konto}</span>
+                              <span className="truncate">{acctMap.get(konto) || 'Ukendt konto'}</span>
+                            </CommandItem>
+                          ))}
+                        </CommandGroup>
+                      </CommandList>
+                    </Command>
+                  </PopoverContent>
+                </Popover>
                 <Select value={filterType} onValueChange={setFilterType}>
                   <SelectTrigger className="w-[160px] h-9 text-sm"><SelectValue placeholder="Type" /></SelectTrigger>
                   <SelectContent>
