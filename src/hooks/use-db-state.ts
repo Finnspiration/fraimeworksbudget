@@ -6,7 +6,7 @@ import {
   INIT_LIQUIDITY_CONFIG,
   type Transaction, type BskatRate, type PLRow, type LiquidityConfig, YEAR,
 } from '@/data/budget-constants';
-import { openingForYear, computeVersionedPL, quarterlyVat, vatPayments, type BudgetVersion } from '@/lib/budget-comparison';
+import { openingForYear, readOpeningOverrides, computeVersionedPL, quarterlyVat, vatPayments, type BudgetVersion } from '@/lib/budget-comparison';
 import type { GuideEntry } from '@/lib/budget-guide';
 import { computeRealized, computePL, computeDynamicBudget } from '@/lib/budget-utils';
 import { readRepaymentPlan, repaymentKey, repaymentError, type RepaymentPlan } from '@/lib/repayment-plan';
@@ -554,7 +554,10 @@ export function useDbState() {
       return result;
     },
   });
-  const priorLiquidity = selectedYear>2026 ? openingForYear({year:selectedYear,budgets:budgets as BudgetVersion[],entries:allBudgetEntries,txns,plRows:activePL,config:liquidityConfig,rates:allBskat,momsBetalt,momsByYear,andenGeldByYear,repaymentPlans,nReal:Number(settings?.n_real ?? 2),andenGeld}) : null;
+  const openingOverrides = useMemo(() => readOpeningOverrides(settings), [settings]);
+  const primoOverride = openingOverrides[selectedYear] ?? null;
+  const setPrimoOverride = useCallback((v: number | null) => updateSetting(`primo_override_${selectedYear}`, v ?? 'auto'), [updateSetting, selectedYear]); // settings.value is NOT NULL, so 'auto' clears the override
+  const priorLiquidity = selectedYear>2026 ? openingForYear({year:selectedYear,budgets:budgets as BudgetVersion[],entries:allBudgetEntries,txns,plRows:activePL,config:liquidityConfig,rates:allBskat,momsBetalt,momsByYear,andenGeldByYear,repaymentPlans,openingOverrides,nReal:Number(settings?.n_real ?? 2),andenGeld}) : null;
   const yearLiquidityConfig = priorLiquidity ? {...liquidityConfig,primoSaldo:priorLiquidity.opening} : liquidityConfig;
   const budgetMomsPayments = priorLiquidity ? vatPayments(quarterlyVat(pl,activePL,[],selectedYear,0),priorLiquidity.previousVat) : undefined;
   const projectedMomsPayments = priorLiquidity ? vatPayments(quarterlyVat(pl,activePL,yearTxns,selectedYear,nReal),priorLiquidity.previousVat) : undefined;
@@ -575,6 +578,7 @@ export function useDbState() {
     budgets, activeBudgetRow, hasBudget, isDraftBudget, originalPL, revisedPL, usesVersionedBudget,
     selectedYear, setSelectedYear, availableYears,
     repaymentPlan, repaymentPlans, saveRepaymentPlan, momsByYear, andenGeldByYear,
+    primoOverride, setPrimoOverride, computedPrimo: priorLiquidity?.computed ?? null,
     nReal, setNReal,
     momsBetalt, setMomsBetalt,
     bskat, allBskat, setBskat,

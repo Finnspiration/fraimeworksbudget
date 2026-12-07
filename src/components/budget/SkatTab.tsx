@@ -43,9 +43,13 @@ interface Props {
   onScenarioChange?: (v: string | null) => void;
   repaymentPlan: RepaymentPlan;
   onSaveRepaymentPlan: (plan: RepaymentPlan) => Promise<void>;
+  /** Manual 1 January bank balance for a year after 2026; null uses the balance carried from the year before. */
+  primoOverride?: number | null;
+  computedPrimo?: number | null;
+  onPrimoOverrideChange?: (v: number | null) => void;
 }
 
-export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMomsBetalt, bskat, setBskat, andenGeld, setAndenGeld, skatPct, setSkatPct, virksomhedstype, setVirksomhedstype, budgetMode, setBudgetMode, liquidityConfig, setLiquidityConfig, year, ownerDrawKonti = OWNER_DRAW_KONTI, scenarios = [], scenario = null, onScenarioChange, repaymentPlan, onSaveRepaymentPlan }: Props) {
+export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMomsBetalt, bskat, setBskat, andenGeld, setAndenGeld, skatPct, setSkatPct, virksomhedstype, setVirksomhedstype, budgetMode, setBudgetMode, liquidityConfig, setLiquidityConfig, year, ownerDrawKonti = OWNER_DRAW_KONTI, scenarios = [], scenario = null, onScenarioChange, repaymentPlan, onSaveRepaymentPlan, primoOverride = null, computedPrimo = null, onPrimoOverrideChange }: Props) {
   const quarters = useMemo(() => [
     { id: 1, label: 'Q1 Jan-Mar', months: [0, 1, 2], forfald: `01-07-${year}` },
     { id: 2, label: 'Q2 Apr-Jun', months: [3, 4, 5], forfald: `01-10-${year}` },
@@ -431,12 +435,37 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
             Vælg hvilke konti i kassekladden der bruges til moms-, B-skat- og gældsbetalinger. Bruges i "Likviditet & gæld"-sektionen nederst i Resultatopgørelsen.
           </p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {year > 2026 ? (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-3">
+                  <label htmlFor="primo-override" className="text-sm text-muted-foreground">Primo saldo driftskonto (1/1/{year}):</label>
+                  <input id="primo-override" type="number" inputMode="decimal" key={`${year}:${primoOverride ?? 'auto'}`}
+                    defaultValue={primoOverride ?? ''}
+                    placeholder={computedPrimo != null ? String(Math.round(computedPrimo)) : '0'}
+                    onBlur={e => {
+                      const raw = e.target.value.trim();
+                      const next = raw === '' || !Number.isFinite(Number(raw)) ? null : Number(raw);
+                      if (next !== primoOverride) onPrimoOverrideChange?.(next);
+                    }}
+                    onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                    className="w-32 text-right border border-border rounded px-2 py-1 text-primary bg-secondary text-xs tabular-nums" />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {primoOverride != null ? 'Indtastet manuelt. ' : 'Beregnes automatisk. '}
+                  Beregnet ud fra {year - 1}: <span className="tabular-nums">{computedPrimo != null ? `${fmt(computedPrimo)} kr.` : '–'}</span>
+                  {primoOverride != null && (
+                    <button type="button" onClick={() => onPrimoOverrideChange?.(null)} className="ml-2 underline text-primary">Brug beregnet saldo</button>
+                  )}
+                </p>
+              </div>
+            ) : (
             <div className="flex items-center justify-between gap-3">
               <label className="text-sm text-muted-foreground">Primo saldo driftskonto (1/1):</label>
               <input type="number" value={liquidityConfig.primoSaldo || ''}
                 onChange={e => setLiquidityConfig({ ...liquidityConfig, primoSaldo: Number(e.target.value) })}
                 className="w-32 text-right border border-border rounded px-2 py-1 text-primary bg-secondary text-xs tabular-nums" placeholder="0" />
             </div>
+            )}
             <MultiKontoSelect
               label="Moms-afregningskonti"
               acctList={activePL.filter(r => r.t === 'acct' || r.t === 'bal') as { nr: number; lbl: string }[]}

@@ -202,12 +202,15 @@ export function computeScenarioFigures(input: {
 }
 
 /** Carry each prior year's existing hybrid liquidity calculation forward, never reuse 2026 primo for 2027. */
-export function openingForYear(input: { year:number; budgets:BudgetVersion[]; entries:Record<string,GuideEntry[]>; txns:Transaction[]; plRows:PLRow[]; config:LiquidityConfig; rates:BskatRate[]; momsBetalt:number[]; momsByYear?:Record<number,number[]>; andenGeldByYear?:Record<number,number>; repaymentPlans?:Record<number,RepaymentPlan>; nReal:number; andenGeld:number }) {
+export function openingForYear(input: { year:number; budgets:BudgetVersion[]; entries:Record<string,GuideEntry[]>; txns:Transaction[]; plRows:PLRow[]; config:LiquidityConfig; rates:BskatRate[]; momsBetalt:number[]; momsByYear?:Record<number,number[]>; andenGeldByYear?:Record<number,number>; repaymentPlans?:Record<number,RepaymentPlan>; openingOverrides?:Record<number,number>; nReal:number; andenGeld:number }) {
   let opening=input.config.primoSaldo, previousVat=months().slice(0,4);
+  const manual=(y:number)=>{const v=input.openingOverrides?.[y]; return typeof v==='number' && Number.isFinite(v) ? v : null;};
   const currentYear=new Date().getFullYear();
   for(let y=2026; y<input.year; y++) {
     const b=input.budgets.find(b=>b.year===y && b.is_active) ?? input.budgets.filter(b=>b.year===y && b.scenario==='forventet' && b.status==='kladde' && !b.is_reference).sort((a,b)=>b.version-a.version)[0];
     const entries=b ? input.entries[b.id] ?? [] : [];
+    // A manual 1 January balance replaces the carried one for that year and every later year.
+    if(y>2026) opening=manual(y) ?? opening;
     const txns=input.txns.filter(t=>Number(t.dato.slice(0,4))===y);
     const nReal=y<currentYear ? 12 : y===currentYear ? input.nReal : 0;
     const pl=computePL(computeRealized(txns,y,input.plRows),budgetMap(entries),input.plRows);
@@ -221,7 +224,18 @@ export function openingForYear(input: { year:number; budgets:BudgetVersion[]; en
     opening=rows.find(r=>r.id==='liq_drift')?.proj?.[11] ?? opening;
     previousVat=quarterProjected;
   }
-  return {opening,previousVat};
+  const computed=opening;
+  return {opening:manual(input.year) ?? computed,computed,previousVat};
+}
+/** Manual 1 January bank balances per year, stored in settings as primo_override_<year>; null or missing means "use the carried balance". */
+export function readOpeningOverrides(settings: Record<string, unknown> | undefined | null): Record<number,number> {
+  const out:Record<number,number>={};
+  for(const [key,value] of Object.entries(settings ?? {})) {
+    if(!key.startsWith('primo_override_') || typeof value!=='number' || !Number.isFinite(value)) continue;
+    const y=Number(key.slice('primo_override_'.length));
+    if(Number.isInteger(y) && y>2026) out[y]=value;
+  }
+  return out;
 }
 export function guideSettings(value: unknown): BudgetGuideSettings {
   const v=(value ?? {}) as Partial<BudgetGuideSettings>;

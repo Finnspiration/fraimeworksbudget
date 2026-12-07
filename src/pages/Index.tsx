@@ -193,6 +193,7 @@ export default function Index() {
               liquidityConfig={state.liquidityConfig} setLiquidityConfig={state.setLiquidityConfig}
               scenarios={scenarioBudgets.scenarios} scenario={skatScenario} onScenarioChange={setSkatScenario}
               repaymentPlan={state.repaymentPlan} onSaveRepaymentPlan={state.saveRepaymentPlan}
+              primoOverride={state.primoOverride} computedPrimo={state.computedPrimo} onPrimoOverrideChange={state.setPrimoOverride}
               year={state.selectedYear} />
           </TabsContent>
           <TabsContent value="udgifter">

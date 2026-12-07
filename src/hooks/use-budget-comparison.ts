@@ -5,7 +5,7 @@ import type { Json } from '@/integrations/supabase/types';
 import { useAuth } from '@/contexts/AuthContext';
 import type { useBudgetGuide } from './use-budget-guide';
 import type { BskatRate, LiquidityConfig, PLRow, Transaction } from '@/data/budget-constants';
-import { computeScenarioFigures, openingForYear, guideSettings, type BudgetVersion, type FinancialContext, type RuleSnapshot } from '@/lib/budget-comparison';
+import { computeScenarioFigures, openingForYear, readOpeningOverrides, guideSettings, type BudgetVersion, type FinancialContext, type RuleSnapshot } from '@/lib/budget-comparison';
 import type { GuideEntry, BudgetScenario } from '@/lib/budget-guide';
 import { toast } from 'sonner';
 import { readRepaymentPlan, repaymentKey, type RepaymentPlan } from '@/lib/repayment-plan';
@@ -39,7 +39,7 @@ export function useBudgetComparison(guide: Guide, input: {year:number; plRows:PL
     rows.forEach(r=>{(result[r.budget_id] ??= []).push(r);}); return result;
   }});
   const context=useMemo(()=>({
-    ...openingForYear({...input,budgets:(budgetsQuery.data ?? []) as BudgetVersion[],entries:entryQuery.data ?? {}}),
+    ...openingForYear({...input,openingOverrides:readOpeningOverrides(settingsQuery.data),budgets:(budgetsQuery.data ?? []) as BudgetVersion[],entries:entryQuery.data ?? {}}),
     skatPct:input.skatPct, bufferKr:Number(settingsQuery.data?.bufferKr ?? guide.settings.bufferKr ?? 50000),
     repaymentPlan: readRepaymentPlan(settingsQuery.data?.[repaymentKey(input.year)],input.year,Number(settingsQuery.data?.[`anden_geld_${input.year}`] ?? 0)),
   }),[input,guide.settings.bufferKr,budgetsQuery.data,entryQuery.data,settingsQuery.data]);

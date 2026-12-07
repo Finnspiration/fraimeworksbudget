@@ -44,3 +44,7 @@
 # Gældsstyrelsen i afdragsplanen
 
 - [x] "Anden gæld"/"Øvrig gæld" hedder Gældsstyrelsen; beløbet indgår i afdragsplanen med egen månedskolonne og likviditetslinje i stedet for ét decemberbeløb.
+
+# Manuel primosaldo
+
+- [x] Manuel primosaldo for driftskontoen pr. år efter 2026 under Skat & Moms, med nulstilling til beregnet saldo; testet og afprøvet i appen.
