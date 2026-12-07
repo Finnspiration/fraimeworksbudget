@@ -79,7 +79,7 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
   const totalBskatSkyldigt = bskat.reduce((s, r) => s + Number(r.belob || 0), 0);
   const totalBskatBetalt = bskat.reduce((s, r) => s + Number(r.betalt || 0), 0);
   const resRow = calcPL['res'] as PLValues | undefined;
-  // Charlotte's withdrawals (2216) are private draws, not deductible: add them back to the tax basis.
+  // Charlotte and Finn's withdrawals (2216/2217) are private draws, not deductible.
   const drawAt = (i: number) => OWNER_DRAW_KONTI.reduce((s, k) => { const v = calcPL[k] as PLValues | undefined; return s + (v ? -(i < nReal ? v.r[i] : v.b[i]) : 0); }, 0);
   const resAt = (i: number) => (resRow ? (i < nReal ? resRow.r[i] : resRow.b[i]) : 0) + drawAt(i);
   const projRes = MONTHS.reduce((s, _, i) => s + resAt(i), 0);
@@ -320,7 +320,7 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
               <thead>
                 <tr className="border-b text-xs text-muted-foreground">
                   <th className="text-left px-3 py-2">Måned</th>
-                  <th className="text-right px-3 py-2">Resultat</th>
+                  <th className="text-right px-3 py-2">Skattegrundlag</th>
                   <th className="text-right px-3 py-2">Estimeret skat</th>
                   <th className="text-right px-3 py-2">Akkumuleret</th>
                 </tr>
@@ -369,7 +369,7 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
               <input type="number" value={skatPct} onChange={e => setSkatPct(Number(e.target.value))}
                 className="w-20 text-right border border-border rounded px-2 py-1 text-primary bg-secondary font-bold tabular-nums" />
             </div>
-            <p className="text-sm">Projekteret årsresultat: <span className="font-semibold tabular-nums">{fmt(projRes)} kr</span></p>
+            <p className="text-sm">Skattegrundlag før Finns og Charlottes privatudtræk: <span className="font-semibold tabular-nums">{fmt(projRes)} kr</span></p>
             <p className="text-sm">Estimeret skat: <span className="font-semibold tabular-nums">{fmt(estimSkat)} kr</span></p>
             <p className="text-sm">Betalt aconto: <span className="font-semibold tabular-nums">{fmt(totalBskatBetalt)} kr</span></p>
             <p className={`text-sm font-bold ${restskat > 0 ? 'text-destructive' : 'text-[hsl(var(--budget-positive))]'}`}>

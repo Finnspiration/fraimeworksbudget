@@ -27,3 +27,8 @@
 - [x] Indregn afdrag i scenarier og driftskontoprognoser uden dobbelt momsbetaling eller ændret driftsresultat.
 - [x] Tests og indlogget gem/genindlæs-kontrol af særskilt testplan; 2027 afventer brugerens valgte afdragsfordeling og aktivering.
 - [x] B-skat Q4 2026 er yderligere 65.000 kr.; samlet restgæld efter forventet betaling: 162.000 kr.
+
+# Finns privatudtræk
+
+- [x] Samme skattemæssige behandling af Finns og Charlottes udbetaling i estimater, break-even og B-skat-overførsel.
+- [x] 118 tests og indlogget kontrol; overførsel testet pr. dato med rollback uden varige ændringer til rater.

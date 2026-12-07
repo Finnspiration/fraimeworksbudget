@@ -15,8 +15,8 @@ export const SCENARIOS: BudgetScenario[] = ['forsigtig', 'forventet', 'ambitiøs
 export const SCENARIO_LABELS = { forsigtig: 'Forsigtig', forventet: 'Forventet', ambitiøs: 'Ambitiøs' };
 export const BUSINESS_BREAK_EVEN = 47800;
 export const BUSINESS_THRESHOLD = 60000;
-/** Owner's withdrawals (Charlotte, 2216) are private draws: shown as salary but added back to the B-skat basis. */
-export const OWNER_DRAW_KONTI = [2216];
+/** Charlotte and Finn's withdrawals are private draws: shown separately but added back to the B-skat basis. */
+export const OWNER_DRAW_KONTI = [2216, 2217];
 const months = () => new Array<number>(12).fill(0);
 
 export function isBudgetLocked(b: Pick<BudgetVersion, 'status' | 'frozen' | 'is_reference'>) {
