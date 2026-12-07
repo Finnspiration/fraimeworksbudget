@@ -90,6 +90,49 @@ export function quarterlyVat(pl: Parameters<typeof computeBudgetMomsPerMonth>[0]
   return [0,1,2,3].map(q=>sumArr(net,q*3,q*3+2));
 }
 
+/**
+ * Uniform monthly net revenue where annual result after B-skat is zero.
+ * Revenue-dependent cost rules and subcontractor fees are recalculated at each candidate,
+ * while manually overridden differences remain in the fixed-cost baseline.
+ */
+export function computeRealBreakEven(input: {
+  currentRevenue: number[];
+  costs: number[];
+  fixedSalaries: number[];
+  ownerDraw: number;
+  skatPct: number;
+  costRules: CostRule[];
+  salaryRules: SalaryRule[];
+}) {
+  const variableCostRate = input.costRules
+    .filter(rule => rule.method === 'pct_omsaetning')
+    .reduce((sum, rule) => sum + Math.max(0, Number(rule.params?.pct ?? 0)), 0) / 100;
+  const fixedCosts = sumArr(input.costs) - sumArr(input.currentRevenue) * variableCostRate;
+  const fixedSalaries = sumArr(input.fixedSalaries);
+  const ownerDraw = Math.max(0, input.ownerDraw);
+  const taxRate = Math.max(0, input.skatPct) / 100;
+  const feeRules = input.salaryRules.filter(rule => rule.method === 'pct_over');
+  const afterTax = (candidate: number) => {
+    const monthlyRevenue = Math.max(0, candidate);
+    const annualRevenue = monthlyRevenue * 12;
+    const honorar = feeRules.reduce((sum, rule) => sum + sumArr(computeSalaryMonths(rule, Array(12).fill(monthlyRevenue))), 0);
+    const result = annualRevenue - fixedCosts - annualRevenue * variableCostRate - fixedSalaries - honorar;
+    const tax = Math.max(0, result + ownerDraw) * taxRate;
+    return result - tax;
+  };
+  if (afterTax(0) >= 0) return 0;
+  let low = 0;
+  let high = Math.max(1, (fixedCosts + fixedSalaries) / 12);
+  for (let i = 0; i < 60 && afterTax(high) < 0; i++) high *= 2;
+  for (let i = 0; i < 60; i++) {
+    const middle = (low + high) / 2;
+    if (afterTax(middle) < 0) low = middle;
+    else high = middle;
+  }
+  const rounded = Math.round(high);
+  return afterTax(rounded) < 0 ? rounded + 1 : rounded;
+}
+
 export function computeScenarioFigures(input: {
   year: number; scenario: BudgetScenario; rules: RuleSnapshot; settings: BudgetGuideSettings;
   plRows: PLRow[]; txns: Transaction[]; entries?: GuideEntry[]; rates: BskatRate[]; context: FinancialContext;
@@ -129,7 +172,7 @@ export function computeScenarioFigures(input: {
   const taxBasis=sumArr(result)+ownerDraw;
   const tax=Math.max(taxBasis,0)*context.skatPct/100;
   const proposedRates=splitTax(tax,dueDatesForYear(input.rates,year));
-  const breakEven=(sumArr(costs)+sumArr(salaries)+sumArr(honorar))/12;
+  const breakEven=computeRealBreakEven({currentRevenue:revenue,costs,fixedSalaries:salaries,ownerDraw,skatPct:context.skatPct,costRules:rules.costRules,salaryRules:rules.salaries});
   const above=revenue.map((v,m)=>v>breakEven ? m : -1).filter(m=>m>=0);
   const pl=computePL({},budgetMap(entries),plRows);
   pl.res={r:months(),b:result};
