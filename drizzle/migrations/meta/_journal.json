@@ -134,6 +134,20 @@
       "when": 1796650650959,
       "tag": "0018_tax_basis_finn_salary_deductible",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796657830059,
+      "tag": "0019_salary_types_netto_brutto",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796657917480,
+      "tag": "0020_salary_type_default_draw_account",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
 import { OWNER_DRAW_KONTI } from '@/lib/budget-comparison';
+
 import { MONTHS, type LiquidityConfig } from '@/data/budget-constants';
 import { fmt, sumArr, resolveEffectiveMoms, computeBudgetMomsPerMonth, computeRealMomsPerMonth, type PLValues } from '@/lib/budget-utils';
 import { useMemo, useState } from 'react';
@@ -35,6 +36,8 @@ interface Props {
   liquidityConfig: LiquidityConfig;
   setLiquidityConfig: (v: LiquidityConfig) => void;
   year: number;
+  /** Accounts treated as private draws (salary rows typed netto). */
+  ownerDrawKonti?: number[];
   scenarios?: ScenarioBudgetOption[];
   scenario?: string | null;
   onScenarioChange?: (v: string | null) => void;
@@ -42,7 +45,7 @@ interface Props {
   onSaveRepaymentPlan: (plan: RepaymentPlan) => Promise<void>;
 }
 
-export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMomsBetalt, bskat, setBskat, andenGeld, setAndenGeld, skatPct, setSkatPct, virksomhedstype, setVirksomhedstype, budgetMode, setBudgetMode, liquidityConfig, setLiquidityConfig, year, scenarios = [], scenario = null, onScenarioChange, repaymentPlan, onSaveRepaymentPlan }: Props) {
+export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMomsBetalt, bskat, setBskat, andenGeld, setAndenGeld, skatPct, setSkatPct, virksomhedstype, setVirksomhedstype, budgetMode, setBudgetMode, liquidityConfig, setLiquidityConfig, year, ownerDrawKonti = OWNER_DRAW_KONTI, scenarios = [], scenario = null, onScenarioChange, repaymentPlan, onSaveRepaymentPlan }: Props) {
   const quarters = useMemo(() => [
     { id: 1, label: 'Q1 Jan-Mar', months: [0, 1, 2], forfald: `01-07-${year}` },
     { id: 2, label: 'Q2 Apr-Jun', months: [3, 4, 5], forfald: `01-10-${year}` },
@@ -79,8 +82,8 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
   const totalBskatSkyldigt = bskat.reduce((s, r) => s + Number(r.belob || 0), 0);
   const totalBskatBetalt = bskat.reduce((s, r) => s + Number(r.betalt || 0), 0);
   const resRow = calcPL['res'] as PLValues | undefined;
-  // Charlotte's withdrawal (2216) is a private draw, not deductible; Finn's gross salary (Danløn) is deductible.
-  const drawAt = (i: number) => OWNER_DRAW_KONTI.reduce((s, k) => { const v = calcPL[k] as PLValues | undefined; return s + (v ? -(i < nReal ? v.r[i] : v.b[i]) : 0); }, 0);
+  // Net monthly draws (e.g. Charlotte) are private and not deductible; gross salaries via payroll (e.g. Finn) are deductible.
+  const drawAt = (i: number) => ownerDrawKonti.reduce((s, k) => { const v = calcPL[k] as PLValues | undefined; return s + (v ? -(i < nReal ? v.r[i] : v.b[i]) : 0); }, 0);
   const resAt = (i: number) => (resRow ? (i < nReal ? resRow.r[i] : resRow.b[i]) : 0) + drawAt(i);
   const projRes = MONTHS.reduce((s, _, i) => s + resAt(i), 0);
   const estimSkat = Math.max(0, projRes * (skatPct / 100));
@@ -369,7 +372,7 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
               <input type="number" value={skatPct} onChange={e => setSkatPct(Number(e.target.value))}
                 className="w-20 text-right border border-border rounded px-2 py-1 text-primary bg-secondary font-bold tabular-nums" />
             </div>
-            <p className="text-sm">Skattegrundlag (resultat før Charlottes privatudtræk; Finns bruttoløn er trukket fra): <span className="font-semibold tabular-nums">{fmt(projRes)} kr</span></p>
+            <p className="text-sm">Skattegrundlag (resultat før netto-udbetalinger; bruttoløn er trukket fra): <span className="font-semibold tabular-nums">{fmt(projRes)} kr</span></p>
             <p className="text-sm">Estimeret skat: <span className="font-semibold tabular-nums">{fmt(estimSkat)} kr</span></p>
             <p className="text-sm">Betalt aconto: <span className="font-semibold tabular-nums">{fmt(totalBskatBetalt)} kr</span></p>
             <p className={`text-sm font-bold ${restskat > 0 ? 'text-destructive' : 'text-[hsl(var(--budget-positive))]'}`}>

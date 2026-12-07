@@ -21,6 +21,11 @@ BEGIN
   PERFORM public.budget_lifecycle(b,'approve');
   PERFORM set_config('request.jwt.claim.sub',second_user::text,true);
   PERFORM public.budget_lifecycle(b,'approve');
+  -- Types swapped: gross on 2216 is deductible, net on 2217 is added back.
+  INSERT INTO public.budget_salaries(year,person,konto,monthly_amount,from_month,to_month,method) VALUES(2096,'A',2216,25000,1,1,'brutto'),(2096,'B',2217,12500,1,1,'netto');
+  PERFORM public.budget_transfer_tax(b);
+  IF (SELECT sum(belob) FROM public.bskat_rates WHERE year=2096)<>14300.22 THEN RAISE EXCEPTION 'Salary type must decide the tax basis, got %',(SELECT sum(belob) FROM public.bskat_rates WHERE year=2096); END IF;
+  DELETE FROM public.budget_salaries WHERE year=2096;
   PERFORM public.budget_transfer_tax(b);
   IF (SELECT sum(belob) FROM public.bskat_rates WHERE year=2096)<>17050.22 THEN RAISE EXCEPTION 'Tax basis must add back 2216 only and deduct Finns gross salary'; END IF;
   IF (SELECT belob FROM public.bskat_rates WHERE year=2096 AND forfald='20-01-2096')<>5683.41 THEN RAISE EXCEPTION 'January split differs from preview'; END IF;

@@ -1,6 +1,6 @@
 import type { BskatRate, LiquidityConfig, PLRow, Transaction } from '@/data/budget-constants';
 import { computePL, computeRealized, computeLiquiditySection, computeBudgetMomsPerMonth, computeRealMomsPerMonth, getRevenueAccounts, sumArr } from '@/lib/budget-utils';
-import { computeRevenuePlan, computeGuideEntries, computeSalaryMonths, DEFAULT_BUDGET_SETTINGS, type BudgetScenario, type BudgetGuideSettings, type GuideEntry, type CostRule, type SalaryRule, type BudgetDriver, type KnownJob } from './budget-guide';
+import { computeRevenuePlan, computeGuideEntries, computeSalaryMonths, salaryType, DEFAULT_BUDGET_SETTINGS, type BudgetScenario, type BudgetGuideSettings, type GuideEntry, type CostRule, type SalaryRule, type BudgetDriver, type KnownJob } from './budget-guide';
 import { activeRepaymentPlan, repaymentTotals, type RepaymentPlan } from './repayment-plan';
 
 export interface RuleSnapshot { costRules: CostRule[]; salaries: SalaryRule[]; drivers: BudgetDriver[]; knownJobs: KnownJob[] }
@@ -18,6 +18,12 @@ export const BUSINESS_THRESHOLD = 60000;
 /** Charlotte and Finn's withdrawals are private draws: shown separately but added back to the B-skat basis. */
 // Charlotte's withdrawal (2216) is a private draw. Finn's 2217 is gross salary via Danløn and deductible.
 export const OWNER_DRAW_KONTI = [2216];
+/** Accounts whose postings are private draws: those of salary rows typed 'netto', plus the default account while no salary row covers it. */
+export function ownerDrawKonti(salaries: Pick<SalaryRule, 'method' | 'konto'>[] | null | undefined): number[] {
+  const fixed = (salaries ?? []).filter(s => s.method !== 'pct_over');
+  const covered = new Set(fixed.map(s => Number(s.konto)));
+  return [...new Set([...fixed.filter(s => salaryType(s) === 'netto').map(s => Number(s.konto)), ...OWNER_DRAW_KONTI.filter(k => !covered.has(k))])];
+}
 const months = () => new Array<number>(12).fill(0);
 
 export function isBudgetLocked(b: Pick<BudgetVersion, 'status' | 'frozen' | 'is_reference'>) {
@@ -170,7 +176,8 @@ export function computeScenarioFigures(input: {
     if (hit) hit.total+=total; else people.push({person:sr.person,kind,total});
   }
   const result=revenue.map((v,m)=>v-costs[m]-salaries[m]-honorar[m]);
-  const ownerDraw=entries.filter(e=>acctSet.has(e.konto) && OWNER_DRAW_KONTI.includes(e.konto)).reduce((s,e)=>s-Number(e.amount),0);
+  const drawKonti=ownerDrawKonti(rules.salaries);
+  const ownerDraw=entries.filter(e=>acctSet.has(e.konto) && drawKonti.includes(e.konto)).reduce((s,e)=>s-Number(e.amount),0);
   const taxBasis=sumArr(result)+ownerDraw;
   const tax=Math.max(taxBasis,0)*context.skatPct/100;
   const proposedRates=splitTax(tax,dueDatesForYear(input.rates,year));

@@ -6,7 +6,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Plus, Trash2 } from 'lucide-react';
 import { fmt } from '@/lib/budget-utils';
 import { MONTHS, type PLRow, type Transaction } from '@/data/budget-constants';
-import { computeSalaryMonths, get2026EconomicPostings, type SalaryRule } from '@/lib/budget-guide';
+import { computeSalaryMonths, get2026EconomicPostings, salaryType, type SalaryRule, type SalaryType } from '@/lib/budget-guide';
+
+const TYPE_HINT: Record<SalaryType, string> = {
+  netto: 'Hæves privat. Lægges til skattegrundlaget (B-skat).',
+  brutto: 'Via Danløn, A-skat trækkes af lønnen. Fradragsberettiget.',
+  pct_over: 'Faktureres + 25 % moms, som indgår som købsmoms.',
+};
 
 interface Props {
   year: number;
@@ -38,7 +44,7 @@ export default function BudgetGuideSalariesStep({ year, salaries, plRows, allTxn
         <div>
           <CardTitle className="text-base">6. Løn ({year})</CardTitle>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Gælder for alle tre scenarier. Angiv fast månedsløn, eller for en underleverandør en procentdel af månedens omsætning over en bundgrænse.
+            Gælder for alle tre scenarier. Vælg for hver person, om beløbet er en netto-udbetaling, en bruttoløn eller et honorar til en underleverandør.
           </p>
         </div>
         <Button size="sm" onClick={onAdd} className="gap-1.5">
@@ -50,7 +56,7 @@ export default function BudgetGuideSalariesStep({ year, salaries, plRows, allTxn
           <thead>
             <tr className="border-y bg-muted/40 text-muted-foreground">
               <th className="text-left px-3 py-2 font-medium">Person</th>
-              <th className="text-left px-3 py-2 font-medium">Beregning</th>
+              <th className="text-left px-3 py-2 font-medium">Type</th>
               <th className="text-left px-3 py-2 font-medium">Konto</th>
               <th className="text-right px-3 py-2 font-medium">2026 total</th>
               <th className="text-right px-3 py-2 font-medium">Beløb</th>
@@ -63,7 +69,9 @@ export default function BudgetGuideSalariesStep({ year, salaries, plRows, allTxn
           <tbody>
             {salaries.map(s => {
               const total2026 = get2026EconomicPostings(allTxns, s.konto).reduce((acc, t) => acc + Number(t.belob), 0);
-              const isShare = s.method === 'pct_over';
+              const type = salaryType(s);
+              const isShare = type === 'pct_over';
+              const mixed = !isShare && salaries.some(o => o !== s && o.konto === s.konto && salaryType(o) !== 'pct_over' && salaryType(o) !== type);
               const annual = computeSalaryMonths(s, revenueByMonth).reduce((a, v) => a + v, 0);
               const accounts = isShare ? subcontractorAccounts : salaryAccounts;
               return (
@@ -77,18 +85,20 @@ export default function BudgetGuideSalariesStep({ year, salaries, plRows, allTxn
                   </td>
                   <td className="px-3 py-2">
                     <Select
-                      value={s.method ?? 'fast'}
+                      value={type}
                       onValueChange={v => onUpdate(v === 'pct_over'
                         ? { ...s, method: 'pct_over', konto: 1310, pct: s.pct || 50, threshold: s.threshold || 60000 }
-                        : { ...s, method: 'fast', konto: 2210 })}
+                        : { ...s, method: v as SalaryType, konto: isShare ? 2210 : s.konto })}
                     >
-                      <SelectTrigger className="h-7 w-52 text-xs"><SelectValue /></SelectTrigger>
+                      <SelectTrigger aria-label={`Type for ${s.person}`} className="h-7 w-56 text-xs"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="fast" className="text-xs">Fast månedsløn</SelectItem>
-                        <SelectItem value="pct_over" className="text-xs">Underleverandør: % af omsætning over grænse</SelectItem>
+                        <SelectItem value="netto" className="text-xs">Fast månedsløn (netto)</SelectItem>
+                        <SelectItem value="brutto" className="text-xs">Fast månedsløn (brutto)</SelectItem>
+                        <SelectItem value="pct_over" className="text-xs">Underleverandør % af omsætning</SelectItem>
                       </SelectContent>
                     </Select>
-                    {isShare && <p className="mt-1 text-[11px] text-muted-foreground">Faktureres + 25 % moms, som indgår som købsmoms.</p>}
+                    <p className="mt-1 text-[11px] text-muted-foreground">{TYPE_HINT[type]}</p>
+                    {mixed && <p className="mt-1 text-[11px] text-destructive">Netto og brutto deler konto {s.konto}. Vælg hver sin konto, ellers regnes hele kontoen som netto.</p>}
                   </td>
                   <td className="px-3 py-2">
                     <Select value={String(s.konto)} onValueChange={v => onUpdate({ ...s, konto: Number(v) })}>
@@ -116,7 +126,7 @@ export default function BudgetGuideSalariesStep({ year, salaries, plRows, allTxn
                     ) : (
                       <Input
                         type="number"
-                        aria-label="Månedsløn"
+                        aria-label={type === 'netto' ? 'Månedsløn netto' : 'Månedsløn brutto'}
                         className="h-7 w-28 ml-auto text-right text-xs tabular-nums"
                         value={s.monthly_amount}
                         onChange={e => onUpdate({ ...s, monthly_amount: Math.max(0, Number(e.target.value) || 0) })}

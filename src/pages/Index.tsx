@@ -5,6 +5,7 @@ import { useDbState } from '@/hooks/use-db-state';
 import { computeVersionedPL, type BudgetVersion } from '@/lib/budget-comparison';
 import { computePL, getRevenueAccounts } from '@/lib/budget-utils';
 import { useScenarioBudgets } from '@/hooks/use-scenario-budgets';
+import { useOwnerDrawKonti } from '@/hooks/use-owner-draw-konti';
 import OverblikTab from '@/components/budget/OverblikTab';
 import ResultatTab from '@/components/budget/ResultatTab';
 import SkatTab from '@/components/budget/SkatTab';
@@ -36,6 +37,8 @@ export default function Index() {
     state.realized,
     state.budgets as unknown as BudgetVersion[]
   );
+
+  const ownerDrawKonti = useOwnerDrawKonti(state.selectedYear, state.budgets as unknown as BudgetVersion[]);
 
   // Build future expenses budget map (konto → 12-month array of sums)
   const futureExpensesBudget = useMemo(() => {
@@ -180,7 +183,7 @@ export default function Index() {
             <PipelineTab activePL={state.activePL} year={state.selectedYear} />
           </TabsContent>
           <TabsContent value="skat">
-            <SkatTab pl={mergedPL} txns={state.yearTxns} nReal={state.nReal} activePL={state.activePL}
+            <SkatTab pl={mergedPL} txns={state.yearTxns} nReal={state.nReal} activePL={state.activePL} ownerDrawKonti={ownerDrawKonti}
               momsBetalt={state.momsBetalt} setMomsBetalt={state.setMomsBetalt}
               bskat={state.bskat} setBskat={state.setBskat}
               andenGeld={state.andenGeld} setAndenGeld={state.setAndenGeld}

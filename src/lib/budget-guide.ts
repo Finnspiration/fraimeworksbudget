@@ -46,13 +46,21 @@ export interface SalaryRule {
   monthly_amount: number;
   from_month: number;
   to_month: number;
-  /** 'fast' = fixed monthly amount; 'pct_over' = pct % of the month's net revenue above threshold (e.g. a subcontractor invoicing with VAT). */
+  /** 'netto' = fixed monthly private draw (not deductible); 'brutto' = fixed gross salary via payroll (deductible);
+   *  'pct_over' = pct % of the month's net revenue above threshold (a subcontractor invoicing with VAT). 'fast' is legacy. */
   method?: SalaryMethod;
   pct?: number;
   threshold?: number;
 }
 
-export type SalaryMethod = 'fast' | 'pct_over';
+export type SalaryMethod = 'fast' | 'netto' | 'brutto' | 'pct_over';
+export type SalaryType = 'netto' | 'brutto' | 'pct_over';
+
+/** The row's payment type; legacy 'fast' rows read as a private draw on 2216 and as gross salary elsewhere. */
+export function salaryType(s: Pick<SalaryRule, 'method' | 'konto'>): SalaryType {
+  if (s.method === 'pct_over' || s.method === 'netto' || s.method === 'brutto') return s.method;
+  return s.konto === 2216 ? 'netto' : 'brutto';
+}
 
 /** Monthly cost (positive, net of VAT) for one salary row given the scenario's monthly revenue. */
 export function computeSalaryMonths(s: SalaryRule, revenueByMonth: number[] = []): number[] {
@@ -259,11 +267,11 @@ export function proposeCostRules(params: {
 
 /** Propose initial salary rows for Charlotte (2216) and Finn (2217) from 2026 booked months. */
 export function proposeSalaries(year: number, txns: Transaction[]): SalaryRule[] {
-  const defaults: Array<{ person: string; konto: number }> = [
-    { person: 'Charlotte', konto: 2216 },
-    { person: 'Finn', konto: 2217 },
+  const defaults: Array<{ person: string; konto: number; method: SalaryMethod }> = [
+    { person: 'Charlotte', konto: 2216, method: 'netto' },
+    { person: 'Finn', konto: 2217, method: 'brutto' },
   ];
-  return defaults.map(({ person, konto }) => {
+  return defaults.map(({ person, konto, method }) => {
     const postings = get2026EconomicPostings(txns, konto);
     const avg = compute2026MonthlyAverage(postings, []);
     return {
@@ -271,6 +279,7 @@ export function proposeSalaries(year: number, txns: Transaction[]): SalaryRule[]
       budget_id: null,
       person,
       konto,
+      method,
       monthly_amount: Math.round(avg),
       from_month: 1,
       to_month: 12,

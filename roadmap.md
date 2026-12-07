@@ -36,3 +36,7 @@
 # Finns løn via Danløn
 
 - [x] Finns bruttoløn (2217) er fradragsberettiget lønudgift i estimater, break-even og B-skat-overførsel; kun Charlottes udbetaling er privatudtræk.
+
+# Løntyper
+
+- [x] Vælg netto, brutto eller underleverandør % pr. person under 6. Løn; typen styrer skattegrundlaget i estimater, break-even og B-skat-overførsel.

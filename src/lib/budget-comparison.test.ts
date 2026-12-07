@@ -1,7 +1,7 @@
 import { describe,it,expect } from 'vitest';
-import { computeScenarioFigures, computeRealBreakEven, computeVersionedPL, dueDatesForYear, splitTax, hasBothApprovals, isBudgetLocked, revisionIdentity, guideStartState, openingForYear, scenarioBudgetRows, BUSINESS_BREAK_EVEN, BUSINESS_THRESHOLD, type RuleSnapshot, type FinancialContext, type BudgetVersion } from './budget-comparison';
+import { computeScenarioFigures, computeRealBreakEven, ownerDrawKonti, computeVersionedPL, dueDatesForYear, splitTax, hasBothApprovals, isBudgetLocked, revisionIdentity, guideStartState, openingForYear, scenarioBudgetRows, BUSINESS_BREAK_EVEN, BUSINESS_THRESHOLD, type RuleSnapshot, type FinancialContext, type BudgetVersion } from './budget-comparison';
 import { computeBudgetMomsPerMonth } from './budget-utils';
-import { DEFAULT_BUDGET_SETTINGS, type GuideEntry } from './budget-guide';
+import { DEFAULT_BUDGET_SETTINGS, salaryType, type GuideEntry } from './budget-guide';
 import { type PLRow, type BskatRate, INIT_LIQUIDITY_CONFIG, type Transaction } from '@/data/budget-constants';
 const plRows:PLRow[]=[{t:'acct',nr:1010,moms:'U25'},{t:'total',id:'oms',sum:'range:1000-1099'},{t:'acct',nr:1310,moms:'I25'},{t:'acct',nr:2217,grp:'loen'},{t:'res',id:'res',sum:'range:1000-4999'},{t:'bal',nr:5820}];
 const rules:RuleSnapshot={costRules:[],salaries:[{year:2027,person:'Charlotte',konto:2217,monthly_amount:1000,from_month:1,to_month:12}],drivers:[],knownJobs:[]};
@@ -91,5 +91,29 @@ describe('Finns gross salary (Danløn) is deductible, Charlottes withdrawal is n
  it('matches per-date transfer amounts with an uneven tax split',()=>{
   const dates=dueDatesForYear([{...rates[0],forfald:'10-11-2096'},{...rates[0],forfald:'20-01-2096'},{...rates[0],forfald:'01-03-2096'}],2096);
   expect(splitTax(77501*0.22,dates).map(r=>[r.forfald,r.belob])).toEqual([['20-01-2096',5683.41],['01-03-2096',5683.41],['10-11-2096',5683.4]]);
+ });
+});
+
+describe('Salary type decides the tax treatment',()=>{
+ const base=rules.salaries[0];
+ it('adds a net monthly draw back to the tax basis whatever account it is on',()=>{
+  const f=figures({rules:{...rules,salaries:[{...base,method:'netto'}]}});
+  expect(f.result).toEqual(Array(12).fill(7000));
+  expect(f.taxBasis).toBe(96000);
+  expect(f.tax).toBe(43200);
+ });
+ it('deducts a gross salary via payroll, also on account 2216',()=>{
+  const rows=plRows.map(x=>x.nr===2217?{...x,nr:2216}:x);
+  const f=figures({rules:{...rules,salaries:[{...base,konto:2216,method:'brutto'}]},plRows:rows,entries:entries.map(e=>e.konto===2217?{...e,konto:2216}:e)});
+  expect(f.taxBasis).toBe(84000);
+  expect(f.tax).toBe(37800);
+ });
+ it('never adds a subcontractor fee back',()=>{
+  expect(ownerDrawKonti([{konto:1310,method:'pct_over'},{konto:2217,method:'brutto'},{konto:2216,method:'netto'}])).toEqual([2216]);
+ });
+ it('reads rows saved before the types existed as net on 2216 and gross elsewhere',()=>{
+  expect(salaryType({konto:2216,method:'fast'})).toBe('netto');
+  expect(salaryType({konto:2217})).toBe('brutto');
+  expect(ownerDrawKonti([])).toEqual([2216]);
  });
 });
