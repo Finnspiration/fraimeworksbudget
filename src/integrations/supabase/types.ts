@@ -734,15 +734,18 @@ export type Database = {
         Row: {
           amount: number
           quarter: number
+          year: number
         }
         ComputedFields: never
         Insert: {
           amount?: number
           quarter: number
+          year?: number
         }
         Update: {
           amount?: number
           quarter?: number
+          year?: number
         }
         Relationships: []
       }

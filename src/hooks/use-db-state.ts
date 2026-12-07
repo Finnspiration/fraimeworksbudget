@@ -150,7 +150,7 @@ async function seedIfEmpty() {
     const lsMoms = localStorage.getItem('vs_moms');
     const momsData: number[] = lsMoms ? JSON.parse(lsMoms) : [0, 0, 0, 0];
     await supabase.from('moms_betalt').insert(
-      momsData.map((v, i) => ({ quarter: i + 1, amount: v }))
+      momsData.map((v, i) => ({ year: 2026, quarter: i + 1, amount: v }))
     );
   }
 }
@@ -463,29 +463,30 @@ export function useDbState() {
   }, [qc, bskat, allBskat, selectedYear]);
 
   // ── Moms ──
-  const { data: momsBetalt = [0, 0, 0, 0] } = useQuery({
+  const { data: momsByYear = {} as Record<number, number[]> } = useQuery({
     queryKey: ['db_moms'],
     queryFn: async () => {
       const { data, error } = await supabase.from('moms_betalt').select('*').order('quarter');
       if (error) throw error;
-      if (!data || data.length === 0) return [0, 0, 0, 0];
-      const arr = [0, 0, 0, 0];
-      for (const r of data) arr[r.quarter - 1] = Number(r.amount);
-      return arr;
+      const byYear: Record<number, number[]> = {};
+      for (const r of data ?? []) { (byYear[r.year] ??= [0, 0, 0, 0])[r.quarter - 1] = Number(r.amount); }
+      return byYear;
     },
     enabled: seeded,
   });
+  const momsBetalt = useMemo(() => momsByYear[selectedYear] ?? [0, 0, 0, 0], [momsByYear, selectedYear]);
 
   const setMomsBetalt: React.Dispatch<React.SetStateAction<number[]>> = useCallback((action) => {
-    const prev = qc.getQueryData(['db_moms']) as number[] || [0, 0, 0, 0];
+    const all = (qc.getQueryData(['db_moms']) as Record<number, number[]>) || {};
+    const prev = all[selectedYear] ?? [0, 0, 0, 0];
     const newMoms = typeof action === 'function' ? action(prev) : action;
-    qc.setQueryData(['db_moms'], newMoms);
+    qc.setQueryData(['db_moms'], { ...all, [selectedYear]: newMoms });
     (async () => {
-      for (let i = 0; i < 4; i++) {
-        await supabase.from('moms_betalt').upsert({ quarter: i + 1, amount: newMoms[i] || 0 }, { onConflict: 'quarter' });
-      }
+      await supabase.from('moms_betalt').upsert(
+        [0, 1, 2, 3].map(i => ({ year: selectedYear, quarter: i + 1, amount: newMoms[i] || 0 })),
+        { onConflict: 'year,quarter' });
     })();
-  }, [qc]);
+  }, [qc, selectedYear]);
 
   // ── Virksomhedstype change handler ──
   const handleVirksomhedstypeChange = useCallback((type: 'personlig' | 'selskab') => {
@@ -538,7 +539,7 @@ export function useDbState() {
       return result;
     },
   });
-  const priorLiquidity = selectedYear>2026 ? openingForYear({year:selectedYear,budgets:budgets as BudgetVersion[],entries:allBudgetEntries,txns,plRows:activePL,config:liquidityConfig,rates:allBskat,momsBetalt,nReal:Number(settings?.n_real ?? 2),andenGeld}) : null;
+  const priorLiquidity = selectedYear>2026 ? openingForYear({year:selectedYear,budgets:budgets as BudgetVersion[],entries:allBudgetEntries,txns,plRows:activePL,config:liquidityConfig,rates:allBskat,momsBetalt,momsByYear,nReal:Number(settings?.n_real ?? 2),andenGeld}) : null;
   const yearLiquidityConfig = priorLiquidity ? {...liquidityConfig,primoSaldo:priorLiquidity.opening} : liquidityConfig;
   const budgetMomsPayments = priorLiquidity ? vatPayments(quarterlyVat(pl,activePL,[],selectedYear,0),priorLiquidity.previousVat) : undefined;
   const projectedMomsPayments = priorLiquidity ? vatPayments(quarterlyVat(pl,activePL,yearTxns,selectedYear,nReal),priorLiquidity.previousVat) : undefined;

@@ -32,3 +32,6 @@ describe('approval and revision rules',()=>{
  it('does not restart a year with a draft awaiting approval',()=>{expect(guideStartState(2026,[{status:'kladde',frozen:true,is_reference:false,version:2}]).canStart).toBe(false);});
  it('keeps years before 2026 and approved future years without drafts closed',()=>{expect(guideStartState(2025,[]).canStart).toBe(false);expect(guideStartState(2027,[{status:'godkendt',frozen:true,is_reference:false,version:1}]).canStart).toBe(false);});
 });
+describe('VAT payments per accounting year',()=>{
+ it('uses only the carried year\'s own VAT payments for the opening balance',()=>{const b={id:'prev',year:2026,is_active:true} as BudgetVersion;const base={year:2027,budgets:[b],entries:{prev:[]},txns:[] as Transaction[],plRows,config:{...INIT_LIQUIDITY_CONFIG,primoSaldo:100000,driftskontoKonti:[5820]},rates:[],momsBetalt:[0,0,0,0],nReal:12,andenGeld:0};const none=openingForYear({...base,momsByYear:{2027:[9000,9000,0,0]}});const paid=openingForYear({...base,momsByYear:{2026:[0,0,0,0],2027:[9000,9000,0,0]}});expect(none.opening).toBe(paid.opening);});
+});
