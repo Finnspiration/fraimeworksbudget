@@ -115,6 +115,13 @@ export function computeScenarioFigures(input: {
   const honorar = months();
   for (const sr of rules.salaries.filter(x=>x.method==='pct_over')) computeSalaryMonths(sr, revenue).forEach((v,m)=>{ honorar[m]+=v; });
   honorar.forEach((v,m)=>{ costs[m]-=v; });
+  const people: {person:string; kind:'loen'|'honorar'; total:number}[] = [];
+  for (const sr of rules.salaries) {
+    const kind = sr.method==='pct_over' ? 'honorar' : 'loen';
+    const total = sumArr(computeSalaryMonths(sr, revenue));
+    const hit = people.find(p=>p.person===sr.person && p.kind===kind);
+    if (hit) hit.total+=total; else people.push({person:sr.person,kind,total});
+  }
   const result=revenue.map((v,m)=>v-costs[m]-salaries[m]-honorar[m]);
   const tax=Math.max(sumArr(result),0)*context.skatPct/100;
   const proposedRates=splitTax(tax,dueDatesForYear(input.rates,year));
@@ -133,7 +140,7 @@ export function computeScenarioFigures(input: {
   const weightSum=sumArr(weights);
   const count=rules.drivers.reduce((s,d)=>s+Math.max(0,d.count),0)*(settings.newCountPct[scenario]/100);
   const starts=weights.map(w=>count*(weightSum ? w/weightSum : 1/12));
-  return { entries,revenue,costs,salaries,honorar,known,fresh,result,tax,afterTax:sumArr(result)-tax,proposedRates,breakEven,above,bank,lowest,lowestMonth,starts,settlements,belowBuffer:bank.map((v,m)=>v<context.bufferKr ? m : -1).filter(m=>m>=0) };
+  return { people,entries,revenue,costs,salaries,honorar,known,fresh,result,tax,afterTax:sumArr(result)-tax,proposedRates,breakEven,above,bank,lowest,lowestMonth,starts,settlements,belowBuffer:bank.map((v,m)=>v<context.bufferKr ? m : -1).filter(m=>m>=0) };
 }
 
 /** Carry each prior year's existing hybrid liquidity calculation forward, never reuse 2026 primo for 2027. */

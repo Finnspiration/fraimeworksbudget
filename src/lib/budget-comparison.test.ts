@@ -65,3 +65,4 @@ describe('Subcontractor fee kept apart from salary and costs',()=>{
   expect(low.honorar[0]).toBe(5000);expect(high.honorar[0]).toBe(20000);
  });
 });
+describe('Per-person salary lines',()=>{ it('lists each fixed salary and fee separately',()=>{const r={...rules,salaries:[...rules.salaries,{year:2027,person:'Jonathan',konto:1310,monthly_amount:0,from_month:1,to_month:12,method:'pct_over' as const,pct:50,threshold:5000}]};const f=figures({rules:r});expect(f.people).toEqual([{person:'Charlotte',kind:'loen',total:12000},{person:'Jonathan',kind:'honorar',total:30000}]);});});
