@@ -108,7 +108,7 @@ export function computeScenarioFigures(input: {
       const plannedNew=plan.driverByKonto[e.konto]?.[m] ?? 0;
       const share=plannedKnown+plannedNew ? plannedKnown/(plannedKnown+plannedNew) : e.source==='opgave' ? 1 : 0;
       known[m]+=v*share; fresh[m]+=v*(1-share);
-    } else if (salarySet.has(e.konto) || e.source==='loen') salaries[m]-=v;
+    } else if (salarySet.has(e.konto)) salaries[m]-=v;
     else costs[m]-=v;
   }
   // Revenue-share subcontractor fees (e.g. Jonathan) sit on a cost account; show them as their own line.

@@ -54,3 +54,14 @@ describe('Scenario budget rows shown in Skat & Moms',()=>{
   expect(computeBudgetMomsPerMonth(high,plRows).salgs[0]).toBe(5000);
  });
 });
+describe('Subcontractor fee kept apart from salary and costs',()=>{
+ it('keeps fixed salary identical across scenarios and does not shrink costs',()=>{
+  const jr={year:2027,person:'Jonathan',konto:1310,monthly_amount:0,from_month:1,to_month:12,method:'pct_over' as const,pct:50,threshold:60000};
+  const r={...rules,salaries:[...rules.salaries,jr]};
+  const fee=(rev:number)=>Array.from({length:12},(_,m)=>[{konto:1010,month_index:m,amount:rev,source:'driver' as const,overridden:false},{konto:1310,month_index:m,amount:-2000-Math.max(0,rev-60000)/2,source:'loen' as const,overridden:false},{konto:2216,month_index:m,amount:-1000,source:'loen' as const,overridden:false}]).flat();
+  const low=figures({rules:r,entries:fee(70000)}), high=figures({rules:r,entries:fee(100000)});
+  expect(low.salaries).toEqual(high.salaries);expect(low.salaries[0]).toBe(1000);
+  expect(low.costs[0]).toBe(2000);expect(high.costs[0]).toBe(2000);
+  expect(low.honorar[0]).toBe(5000);expect(high.honorar[0]).toBe(20000);
+ });
+});
