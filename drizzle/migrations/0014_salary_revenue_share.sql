@@ -1,0 +1,2 @@
+ALTER TABLE public.budget_salaries ADD COLUMN method text NOT NULL DEFAULT 'fast', ADD COLUMN pct numeric NOT NULL DEFAULT 0, ADD COLUMN threshold numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.budget_salaries ADD CONSTRAINT budget_salaries_method_check CHECK (method IN ('fast','pct_over'));

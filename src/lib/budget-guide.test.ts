@@ -5,6 +5,7 @@ import {
   proposeSalaries,
   computeGuideEntries,
   computeCostRuleMonths,
+  computeSalaryMonths,
   computeDriverRevenue,
   computeRevenuePlan,
   detectOneOffs,
@@ -233,5 +234,25 @@ describe('budget-guide revenue calculation', () => {
     expect(entries.find(e => e.konto === 1010 && e.month_index === 0)).toMatchObject({ amount: 10000, source: 'driver' });
     expect(entries.find(e => e.konto === 1310 && e.month_index === 0)).toMatchObject({ amount: -1000, source: 'regel' });
     expect(entries.find(e => e.konto === 1310 && e.month_index === 1)).toBeUndefined();
+  });
+});
+describe('revenue-share subcontractor (Jonathan)', () => {
+  const jonathan = { year: 2027, person: 'Jonathan', konto: 1310, monthly_amount: 0, from_month: 1, to_month: 12, method: 'pct_over' as const, pct: 50, threshold: 60000 };
+
+  it('costs 50 % of monthly net revenue above 60.000 kr. and 0 below', () => {
+    const rev = [100000, 60000, 40000, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    const months = computeSalaryMonths(jonathan, rev);
+    expect(months[0]).toBe(20000);
+    expect(months[1]).toBe(0);
+    expect(months[2]).toBe(0);
+  });
+
+  it('adds to an existing cost rule on the same account instead of overwriting it', () => {
+    const rev = [100000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    const entries = computeGuideEntries({
+      costRules: [{ year: 2027, konto: 1310, method: 'fast', params: { monthly: [1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }, excluded_entry_ids: [] }],
+      salaries: [jonathan], txns: [], priceIncreasePct: 0, revenueByMonth: rev,
+    });
+    expect(entries.find(e => e.konto === 1310 && e.month_index === 0)?.amount).toBe(-21000);
   });
 });

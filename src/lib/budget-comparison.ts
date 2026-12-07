@@ -84,7 +84,7 @@ export function computeScenarioFigures(input: {
   const plan = computeRevenuePlan({ ...rules,scenario,settings });
   const entries = input.entries ?? computeGuideEntries({ ...rules,txns,priceIncreasePct:settings.priceIncreasePct,revenuePlan:plan });
   const revenueSet = getRevenueAccounts(plRows);
-  const salarySet = new Set([...rules.salaries.map(s=>s.konto), ...plRows.filter(r=>r.grp==='loen').map(r=>r.nr)]);
+  const salarySet = new Set([...rules.salaries.filter(s=>s.method!=='pct_over').map(s=>s.konto), ...plRows.filter(r=>r.grp==='loen').map(r=>r.nr)]);
   const acctSet = new Set(plRows.filter(r=>r.t==='acct').map(r=>r.nr));
   const revenue = months(), costs = months(), salaries = months(), known = months(), fresh = months();
   for (const e of entries) {

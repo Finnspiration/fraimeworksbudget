@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Loader2, Sparkles } from 'lucide-react';
 import { fmt, sumArr } from '@/lib/budget-utils';
-import { computeCostRuleMonths } from '@/lib/budget-guide';
+import { computeCostRuleMonths, computeSalaryMonths } from '@/lib/budget-guide';
 import { useBudgetGuide } from '@/hooks/use-budget-guide';
 import BudgetGuideKnownJobsStep from '@/components/budget/BudgetGuideKnownJobsStep';
 import BudgetGuideDriversStep from '@/components/budget/BudgetGuideDriversStep';
@@ -61,7 +61,7 @@ export default function BudgetGuideTab({
       0
     );
     const loen = guide.salaries.reduce(
-      (sum, s) => sum + Math.max(0, s.to_month - s.from_month + 1) * Math.abs(Number(s.monthly_amount || 0)),
+      (sum, s) => sum + sumArr(computeSalaryMonths(s, guide.revenuePlan.totalByMonth)),
       0
     );
     const resultat = omsaetning - omkostninger - loen;
@@ -215,6 +215,7 @@ export default function BudgetGuideTab({
         <BudgetGuideSalariesStep
           year={year}
           salaries={guide.salaries}
+          revenueByMonth={guide.revenuePlan.totalByMonth}
           plRows={plRows}
           allTxns={allTxns}
           onAdd={guide.addSalary}

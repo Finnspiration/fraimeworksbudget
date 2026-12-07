@@ -172,6 +172,9 @@ export function useBudgetGuide(
         monthly_amount: Number(r.monthly_amount),
         from_month: r.from_month,
         to_month: r.to_month,
+        method: (r.method ?? 'fast') as SalaryRule['method'],
+        pct: Number(r.pct ?? 0),
+        threshold: Number(r.threshold ?? 0),
       })) as SalaryRule[];
     },
   });
@@ -679,6 +682,9 @@ export function useBudgetGuide(
           monthly_amount: row.monthly_amount,
           from_month: row.from_month,
           to_month: row.to_month,
+          method: row.method ?? 'fast',
+          pct: row.pct ?? 0,
+          threshold: row.threshold ?? 0,
           updated_at: new Date().toISOString(),
         })
         .eq('id', salaryId);

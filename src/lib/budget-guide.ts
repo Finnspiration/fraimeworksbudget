@@ -46,6 +46,26 @@ export interface SalaryRule {
   monthly_amount: number;
   from_month: number;
   to_month: number;
+  /** 'fast' = fixed monthly amount; 'pct_over' = pct % of the month's net revenue above threshold (e.g. a subcontractor invoicing with VAT). */
+  method?: SalaryMethod;
+  pct?: number;
+  threshold?: number;
+}
+
+export type SalaryMethod = 'fast' | 'pct_over';
+
+/** Monthly cost (positive, net of VAT) for one salary row given the scenario's monthly revenue. */
+export function computeSalaryMonths(s: SalaryRule, revenueByMonth: number[] = []): number[] {
+  const out = new Array(12).fill(0);
+  const from = Math.max(1, Math.min(12, s.from_month));
+  const to = Math.max(1, Math.min(12, s.to_month));
+  for (let monthNum = from; monthNum <= to; monthNum++) {
+    const m = monthNum - 1;
+    out[m] = s.method === 'pct_over'
+      ? Math.max(0, Number(revenueByMonth[m] || 0) - Number(s.threshold || 0)) * Number(s.pct || 0) / 100
+      : Math.abs(Number(s.monthly_amount || 0));
+  }
+  return out;
 }
 
 export interface BudgetDriver {
@@ -469,26 +489,22 @@ export function computeGuideEntries(params: {
 
   const salaryTotals = new Map<string, { konto: number; m: number; sum: number }>();
   for (const s of salaries) {
-    const from = Math.max(1, Math.min(12, s.from_month));
-    const to = Math.max(1, Math.min(12, s.to_month));
-    for (let monthNum = from; monthNum <= to; monthNum++) {
-      const m = monthNum - 1;
+    computeSalaryMonths(s, revenueByMonth).forEach((val, m) => {
+      if (!val) return;
       const key = `${s.konto}:${m}`;
       const prev = salaryTotals.get(key) || { konto: s.konto, m, sum: 0 };
-      prev.sum += Math.abs(Number(s.monthly_amount || 0));
+      prev.sum += val;
       salaryTotals.set(key, prev);
-    }
+    });
   }
   for (const [key, { konto, m, sum }] of salaryTotals) {
     if (overriddenMap.has(key)) continue;
     if (sum !== 0) {
-      resultMap.set(key, {
-        konto,
-        month_index: m,
-        amount: -Math.abs(round2(sum)),
-        source: 'loen',
-        overridden: false,
-      });
+      // A revenue-share row can share an account with a cost rule (e.g. 1310): add, never overwrite.
+      const existing = resultMap.get(key);
+      resultMap.set(key, existing
+        ? { ...existing, amount: round2(existing.amount - Math.abs(sum)) }
+        : { konto, month_index: m, amount: -Math.abs(round2(sum)), source: 'loen', overridden: false });
     }
   }
 

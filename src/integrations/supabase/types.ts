@@ -265,8 +265,11 @@ export type Database = {
           from_month: number
           id: string
           konto: number
+          method: string
           monthly_amount: number
+          pct: number
           person: string
+          threshold: number
           to_month: number
           updated_at: string
           year: number
@@ -278,8 +281,11 @@ export type Database = {
           from_month?: number
           id?: string
           konto: number
+          method?: string
           monthly_amount?: number
+          pct?: number
           person: string
+          threshold?: number
           to_month?: number
           updated_at?: string
           year: number
@@ -290,8 +296,11 @@ export type Database = {
           from_month?: number
           id?: string
           konto?: number
+          method?: string
           monthly_amount?: number
+          pct?: number
           person?: string
+          threshold?: number
           to_month?: number
           updated_at?: string
           year?: number
