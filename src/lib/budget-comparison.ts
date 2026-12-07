@@ -121,7 +121,7 @@ export function computeScenarioFigures(input: {
 }
 
 /** Carry each prior year's existing hybrid liquidity calculation forward, never reuse 2026 primo for 2027. */
-export function openingForYear(input: { year:number; budgets:BudgetVersion[]; entries:Record<string,GuideEntry[]>; txns:Transaction[]; plRows:PLRow[]; config:LiquidityConfig; rates:BskatRate[]; momsBetalt:number[]; momsByYear?:Record<number,number[]>; nReal:number; andenGeld:number }) {
+export function openingForYear(input: { year:number; budgets:BudgetVersion[]; entries:Record<string,GuideEntry[]>; txns:Transaction[]; plRows:PLRow[]; config:LiquidityConfig; rates:BskatRate[]; momsBetalt:number[]; momsByYear?:Record<number,number[]>; andenGeldByYear?:Record<number,number>; nReal:number; andenGeld:number }) {
   let opening=input.config.primoSaldo, previousVat=months().slice(0,4);
   const currentYear=new Date().getFullYear();
   for(let y=2026; y<input.year; y++) {
@@ -135,7 +135,7 @@ export function openingForYear(input: { year:number; budgets:BudgetVersion[]; en
     pl.res={ r:months().map((_,m)=>acct.reduce((s,r)=>s+(pl[r.nr ?? 0]?.r[m] ?? 0),0)), b:months().map((_,m)=>acct.reduce((s,r)=>s+(pl[r.nr ?? 0]?.b[m] ?? 0),0)) };
     const quarterBudget=quarterlyVat(pl,input.plRows,[],y,0);
     const quarterProjected=quarterlyVat(pl,input.plRows,txns,y,nReal);
-    const rows=computeLiquiditySection({pl,plRows:input.plRows,txns,momsBetalt:input.momsByYear ? (input.momsByYear[y] ?? [0,0,0,0]) : input.momsBetalt,bskat:input.rates,andenGeld:input.andenGeld,config:{...input.config,primoSaldo:opening},nReal,year:y,
+    const rows=computeLiquiditySection({pl,plRows:input.plRows,txns,momsBetalt:input.momsByYear ? (input.momsByYear[y] ?? [0,0,0,0]) : input.momsBetalt,bskat:input.rates,andenGeld:input.andenGeldByYear ? (input.andenGeldByYear[y] ?? 0) : input.andenGeld,config:{...input.config,primoSaldo:opening},nReal,year:y,
       ...(y>2026 ? {budgetMomsPayments:vatPayments(quarterBudget,previousVat),projectedMomsPayments:vatPayments(quarterProjected,previousVat)} : {})});
     opening=rows.find(r=>r.id==='liq_drift')?.proj?.[11] ?? opening;
     previousVat=quarterProjected;

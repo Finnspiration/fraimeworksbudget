@@ -414,7 +414,10 @@ export function useDbState() {
   const skatPct = (settings?.skat_pct ?? 22) as number;
   const budgetMode = (settings?.budget_mode ?? 'fixed') as 'fixed' | 'dynamic';
   const virksomhedstype = (settings?.virksomhedstype ?? 'personlig') as 'personlig' | 'selskab';
-  const andenGeld = (settings?.anden_geld ?? 0) as number;
+  const andenGeldFor = (y: number) => Number(settings?.[`anden_geld_${y}`] ?? (y === 2026 ? settings?.anden_geld ?? 0 : 0));
+  const andenGeld = andenGeldFor(selectedYear);
+  const andenGeldByYear: Record<number, number> = {};
+  for (let y = 2026; y <= selectedYear; y++) andenGeldByYear[y] = andenGeldFor(y);
   const liquidityConfig = (settings?.liquidity_config ?? INIT_LIQUIDITY_CONFIG) as LiquidityConfig;
 
   const updateSetting = useCallback((key: string, value: any) => {
@@ -426,7 +429,7 @@ export function useDbState() {
   const setSelectedYear = useCallback((v: number) => updateSetting('selected_year', v), [updateSetting]);
   const setSkatPct = useCallback((v: number) => updateSetting('skat_pct', v), [updateSetting]);
   const setBudgetMode = useCallback((v: 'fixed' | 'dynamic') => updateSetting('budget_mode', v), [updateSetting]);
-  const setAndenGeld = useCallback((v: number) => updateSetting('anden_geld', v), [updateSetting]);
+  const setAndenGeld = useCallback((v: number) => updateSetting(`anden_geld_${selectedYear}`, v), [updateSetting, selectedYear]);
   const setLiquidityConfig = useCallback((v: LiquidityConfig) => updateSetting('liquidity_config', v), [updateSetting]);
 
   // ── B-skat ──
@@ -447,12 +450,12 @@ export function useDbState() {
     enabled: seeded,
   });
 
-  const bskat = selectedYear === 2026 ? allBskat : allBskat.filter(r => Number(r.forfald.slice(-4)) === selectedYear);
+  const bskat = allBskat.filter(r => Number(r.forfald.slice(-4)) === selectedYear);
 
   const setBskat: React.Dispatch<React.SetStateAction<BskatRate[]>> = useCallback((action) => {
     const prev = bskat;
     const newBskat = typeof action === 'function' ? action(prev) : action;
-    qc.setQueryData(['db_bskat'], selectedYear === 2026 ? newBskat : [...allBskat.filter(r => Number(r.forfald.slice(-4)) !== selectedYear), ...newBskat]);
+    qc.setQueryData(['db_bskat'], [...allBskat.filter(r => Number(r.forfald.slice(-4)) !== selectedYear), ...newBskat]);
     (async () => {
       for (const r of newBskat) {
         await supabase.from('bskat_rates').upsert({
@@ -539,7 +542,7 @@ export function useDbState() {
       return result;
     },
   });
-  const priorLiquidity = selectedYear>2026 ? openingForYear({year:selectedYear,budgets:budgets as BudgetVersion[],entries:allBudgetEntries,txns,plRows:activePL,config:liquidityConfig,rates:allBskat,momsBetalt,momsByYear,nReal:Number(settings?.n_real ?? 2),andenGeld}) : null;
+  const priorLiquidity = selectedYear>2026 ? openingForYear({year:selectedYear,budgets:budgets as BudgetVersion[],entries:allBudgetEntries,txns,plRows:activePL,config:liquidityConfig,rates:allBskat,momsBetalt,momsByYear,andenGeldByYear,nReal:Number(settings?.n_real ?? 2),andenGeld}) : null;
   const yearLiquidityConfig = priorLiquidity ? {...liquidityConfig,primoSaldo:priorLiquidity.opening} : liquidityConfig;
   const budgetMomsPayments = priorLiquidity ? vatPayments(quarterlyVat(pl,activePL,[],selectedYear,0),priorLiquidity.previousVat) : undefined;
   const projectedMomsPayments = priorLiquidity ? vatPayments(quarterlyVat(pl,activePL,yearTxns,selectedYear,nReal),priorLiquidity.previousVat) : undefined;
