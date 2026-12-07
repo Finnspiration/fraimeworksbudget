@@ -1,6 +1,6 @@
 import type { BskatRate, LiquidityConfig, PLRow, Transaction } from '@/data/budget-constants';
 import { computePL, computeRealized, computeLiquiditySection, computeBudgetMomsPerMonth, computeRealMomsPerMonth, getRevenueAccounts, sumArr } from '@/lib/budget-utils';
-import { computeRevenuePlan, computeGuideEntries, DEFAULT_BUDGET_SETTINGS, type BudgetScenario, type BudgetGuideSettings, type GuideEntry, type CostRule, type SalaryRule, type BudgetDriver, type KnownJob } from './budget-guide';
+import { computeRevenuePlan, computeGuideEntries, computeSalaryMonths, DEFAULT_BUDGET_SETTINGS, type BudgetScenario, type BudgetGuideSettings, type GuideEntry, type CostRule, type SalaryRule, type BudgetDriver, type KnownJob } from './budget-guide';
 
 export interface RuleSnapshot { costRules: CostRule[]; salaries: SalaryRule[]; drivers: BudgetDriver[]; knownJobs: KnownJob[] }
 export interface Approval { user_id: string; at: string }
@@ -99,10 +99,14 @@ export function computeScenarioFigures(input: {
     } else if (salarySet.has(e.konto) || e.source==='loen') salaries[m]-=v;
     else costs[m]-=v;
   }
-  const result=revenue.map((v,m)=>v-costs[m]-salaries[m]);
+  // Revenue-share subcontractor fees (e.g. Jonathan) sit on a cost account; show them as their own line.
+  const honorar = months();
+  for (const sr of rules.salaries.filter(x=>x.method==='pct_over')) computeSalaryMonths(sr, revenue).forEach((v,m)=>{ honorar[m]+=v; });
+  honorar.forEach((v,m)=>{ costs[m]-=v; });
+  const result=revenue.map((v,m)=>v-costs[m]-salaries[m]-honorar[m]);
   const tax=Math.max(sumArr(result),0)*context.skatPct/100;
   const proposedRates=splitTax(tax,dueDatesForYear(input.rates,year));
-  const breakEven=(sumArr(costs)+sumArr(salaries))/12;
+  const breakEven=(sumArr(costs)+sumArr(salaries)+sumArr(honorar))/12;
   const above=revenue.map((v,m)=>v>breakEven ? m : -1).filter(m=>m>=0);
   const pl=computePL({},budgetMap(entries),plRows);
   pl.res={r:months(),b:result};
@@ -117,7 +121,7 @@ export function computeScenarioFigures(input: {
   const weightSum=sumArr(weights);
   const count=rules.drivers.reduce((s,d)=>s+Math.max(0,d.count),0)*(settings.newCountPct[scenario]/100);
   const starts=weights.map(w=>count*(weightSum ? w/weightSum : 1/12));
-  return { entries,revenue,costs,salaries,known,fresh,result,tax,afterTax:sumArr(result)-tax,proposedRates,breakEven,above,bank,lowest,lowestMonth,starts,settlements,belowBuffer:bank.map((v,m)=>v<context.bufferKr ? m : -1).filter(m=>m>=0) };
+  return { entries,revenue,costs,salaries,honorar,known,fresh,result,tax,afterTax:sumArr(result)-tax,proposedRates,breakEven,above,bank,lowest,lowestMonth,starts,settlements,belowBuffer:bank.map((v,m)=>v<context.bufferKr ? m : -1).filter(m=>m>=0) };
 }
 
 /** Carry each prior year's existing hybrid liquidity calculation forward, never reuse 2026 primo for 2027. */

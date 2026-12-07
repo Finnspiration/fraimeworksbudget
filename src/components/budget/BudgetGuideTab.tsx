@@ -54,7 +54,7 @@ export default function BudgetGuideTab({
 
   const totals = useMemo(() => {
     const figures = comparison.comparisons.find(c => c.budget.id === guide.viewBudget?.id)?.figures;
-    if (figures && !comparison.loading) return {omsaetning: sumArr(figures.revenue),omkostninger:sumArr(figures.costs),loen:sumArr(figures.salaries),resultat:sumArr(figures.result)};
+    if (figures && !comparison.loading) return {omsaetning: sumArr(figures.revenue),omkostninger:sumArr(figures.costs)+sumArr(figures.honorar),loen:sumArr(figures.salaries),resultat:sumArr(figures.result)};
     const omsaetning = sumArr(guide.revenuePlan.totalByMonth);
     const omkostninger = guide.costRules.reduce(
       (sum, r) => sum + sumArr(computeCostRuleMonths(r, allTxns, guide.settings.priceIncreasePct, guide.revenuePlan.totalByMonth)),
@@ -208,6 +208,7 @@ export default function BudgetGuideTab({
           revenueByMonth={guide.revenuePlan.totalByMonth}
           onPriceIncreaseChange={guide.updatePriceIncreasePct}
           onUpdateRule={guide.updateCostRule}
+          salaries={guide.salaries}
         />
       )}
 

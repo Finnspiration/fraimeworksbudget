@@ -7,6 +7,8 @@ import { Switch } from '@/components/ui/switch';
 import { fmt, sumArr } from '@/lib/budget-utils';
 import {
   computeCostRuleMonths,
+  computeSalaryMonths,
+  type SalaryRule,
   detectOneOffs,
   get2026EconomicPostings,
   type CostMethod,
@@ -24,6 +26,7 @@ interface Props {
   revenueByMonth: number[];
   onPriceIncreaseChange: (pct: number) => void;
   onUpdateRule: (rule: CostRule) => void;
+  salaries?: SalaryRule[];
 }
 
 const METHOD_LABELS: Record<CostMethod, string> = {
@@ -35,8 +38,9 @@ const METHOD_LABELS: Record<CostMethod, string> = {
 };
 
 export default function BudgetGuideCostsStep({
-  year, costRules, plRows, allTxns, budget2026, priceIncreasePct, revenueByMonth, onPriceIncreaseChange, onUpdateRule,
+  year, costRules, plRows, allTxns, budget2026, priceIncreasePct, revenueByMonth, onPriceIncreaseChange, onUpdateRule, salaries = [],
 }: Props) {
+  const honorarRows = salaries.filter(s => s.method === 'pct_over').map(s => ({ s, total: sumArr(computeSalaryMonths(s, revenueByMonth)) }));
   const acctMap = useMemo(() => {
     const m = new Map<number, string>();
     for (const r of plRows) if (r.t === 'acct' && r.nr != null) m.set(r.nr, r.lbl || '');
@@ -87,6 +91,17 @@ export default function BudgetGuideCostsStep({
           />
         </div>
       </CardHeader>
+      {honorarRows.length > 0 && (
+        <div className="mx-6 mb-3 rounded-md border border-dashed bg-muted/30 p-3 text-sm space-y-1">
+          <p className="text-xs font-medium text-muted-foreground">Underleverandør-honorar (beregnes under 6. Løn, forventet scenarie)</p>
+          {honorarRows.map(({ s, total }) => (
+            <div key={s.id ?? s.person} className="flex justify-between gap-3">
+              <span>{s.person || 'Unavngivet'} · konto {s.konto} · {s.pct ?? 0} % over {fmt(s.threshold ?? 0)} kr./md.</span>
+              <span className="tabular-nums text-destructive whitespace-nowrap">-{fmt(total)} kr.</span>
+            </div>
+          ))}
+        </div>
+      )}
       <CardContent className="p-0 overflow-x-auto">
         <table className="w-full text-xs border-collapse">
           <thead>
