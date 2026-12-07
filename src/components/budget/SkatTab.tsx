@@ -1,3 +1,4 @@
+import { OWNER_DRAW_KONTI } from '@/lib/budget-comparison';
 import { MONTHS, type LiquidityConfig } from '@/data/budget-constants';
 import { fmt, sumArr, resolveEffectiveMoms, computeBudgetMomsPerMonth, computeRealMomsPerMonth, type PLValues } from '@/lib/budget-utils';
 import { useMemo, useState } from 'react';
@@ -74,7 +75,10 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
   const totalBskatSkyldigt = bskat.reduce((s, r) => s + Number(r.belob || 0), 0);
   const totalBskatBetalt = bskat.reduce((s, r) => s + Number(r.betalt || 0), 0);
   const resRow = calcPL['res'] as PLValues | undefined;
-  const projRes = resRow ? MONTHS.reduce((s, _, i) => s + (i < nReal ? resRow.r[i] : resRow.b[i]), 0) : 0;
+  // Charlotte's withdrawals (2216) are private draws, not deductible: add them back to the tax basis.
+  const drawAt = (i: number) => OWNER_DRAW_KONTI.reduce((s, k) => { const v = calcPL[k] as PLValues | undefined; return s + (v ? -(i < nReal ? v.r[i] : v.b[i]) : 0); }, 0);
+  const resAt = (i: number) => (resRow ? (i < nReal ? resRow.r[i] : resRow.b[i]) : 0) + drawAt(i);
+  const projRes = MONTHS.reduce((s, _, i) => s + resAt(i), 0);
   const estimSkat = Math.max(0, projRes * (skatPct / 100));
   const restskat = estimSkat - totalBskatBetalt;
 
@@ -322,7 +326,7 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
                   let accTax = 0;
                   return MONTHS.map((m, i) => {
                     const isReal = i < nReal;
-                    const monthRes = isReal && resRow ? resRow.r[i] : (resRow ? resRow.b[i] : 0);
+                    const monthRes = resAt(i);
                     accRes += monthRes;
                     const monthTax = Math.max(0, accRes * (skatPct / 100)) - accTax;
                     accTax += monthTax;
@@ -338,7 +342,7 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
                 })()}
                 <tr className="font-semibold bg-secondary/50">
                   <td className="px-3 py-2">Årsestimat</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{fmt(resRow ? MONTHS.reduce((s, _, i) => s + (i < nReal ? resRow.r[i] : resRow.b[i]), 0) : 0)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmt(projRes)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{fmt(estimSkat)}</td>
                   <td />
                 </tr>

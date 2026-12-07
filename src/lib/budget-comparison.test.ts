@@ -3,11 +3,11 @@ import { computeScenarioFigures, computeVersionedPL, dueDatesForYear, splitTax, 
 import { computeBudgetMomsPerMonth } from './budget-utils';
 import { DEFAULT_BUDGET_SETTINGS, type GuideEntry } from './budget-guide';
 import { type PLRow, type BskatRate, INIT_LIQUIDITY_CONFIG, type Transaction } from '@/data/budget-constants';
-const plRows:PLRow[]=[{t:'acct',nr:1010,moms:'U25'},{t:'total',id:'oms',sum:'range:1000-1099'},{t:'acct',nr:1310,moms:'I25'},{t:'acct',nr:2216,grp:'loen'},{t:'res',id:'res',sum:'range:1000-4999'},{t:'bal',nr:5820}];
-const rules:RuleSnapshot={costRules:[],salaries:[{year:2027,person:'Charlotte',konto:2216,monthly_amount:1000,from_month:1,to_month:12}],drivers:[],knownJobs:[]};
+const plRows:PLRow[]=[{t:'acct',nr:1010,moms:'U25'},{t:'total',id:'oms',sum:'range:1000-1099'},{t:'acct',nr:1310,moms:'I25'},{t:'acct',nr:2217,grp:'loen'},{t:'res',id:'res',sum:'range:1000-4999'},{t:'bal',nr:5820}];
+const rules:RuleSnapshot={costRules:[],salaries:[{year:2027,person:'Charlotte',konto:2217,monthly_amount:1000,from_month:1,to_month:12}],drivers:[],knownJobs:[]};
 const context:FinancialContext={opening:150000,skatPct:45,previousVat:[0,0,0,0],bufferKr:50000};
 const rates:BskatRate[]=[1,3,5,7,9,11].map((m,i)=>({id:i,forfald:`20-${String(m).padStart(2,'0')}-2026`,belob:0,betalt:0,betaltDato:''}));
-const entries:GuideEntry[]=Array.from({length:12},(_,m)=>[{konto:1010,month_index:m,amount:10000,source:'driver' as const,overridden:false},{konto:1310,month_index:m,amount:-2000,source:'regel' as const,overridden:false},{konto:2216,month_index:m,amount:-1000,source:'loen' as const,overridden:false}]).flat();
+const entries:GuideEntry[]=Array.from({length:12},(_,m)=>[{konto:1010,month_index:m,amount:10000,source:'driver' as const,overridden:false},{konto:1310,month_index:m,amount:-2000,source:'regel' as const,overridden:false},{konto:2217,month_index:m,amount:-1000,source:'loen' as const,overridden:false}]).flat();
 const figures=(extra:Partial<Parameters<typeof computeScenarioFigures>[0]>={})=>computeScenarioFigures({year:2027,scenario:'forventet',rules,settings:DEFAULT_BUDGET_SETTINGS,plRows,txns:[],entries,rates,context,...extra});
 describe('Phase 5 scenario figures',()=>{
  it('compares original and revised revenue even when imported total IDs differ',()=>{const rows=plRows.map(r=>r.id==='oms' ? {...r,id:'t1099'} : r.id==='res' ? {...r,id:'t4990'} : r);const original=computeVersionedPL({}, {1010:Array(12).fill(10000),1310:Array(12).fill(-2000)},rows);const revised=computeVersionedPL({}, {1010:Array(12).fill(12000),1310:Array(12).fill(-2000)},rows);expect(original.oms.b[0]).toBe(10000);expect(revised.oms.b[0]).toBe(12000);expect(original.res.b[0]).toBe(8000);expect(revised.res.b[0]).toBe(10000);});
@@ -58,7 +58,7 @@ describe('Subcontractor fee kept apart from salary and costs',()=>{
  it('keeps fixed salary identical across scenarios and does not shrink costs',()=>{
   const jr={year:2027,person:'Jonathan',konto:1310,monthly_amount:0,from_month:1,to_month:12,method:'pct_over' as const,pct:50,threshold:60000};
   const r={...rules,salaries:[...rules.salaries,jr]};
-  const fee=(rev:number)=>Array.from({length:12},(_,m)=>[{konto:1010,month_index:m,amount:rev,source:'driver' as const,overridden:false},{konto:1310,month_index:m,amount:-2000-Math.max(0,rev-60000)/2,source:'loen' as const,overridden:false},{konto:2216,month_index:m,amount:-1000,source:'loen' as const,overridden:false}]).flat();
+  const fee=(rev:number)=>Array.from({length:12},(_,m)=>[{konto:1010,month_index:m,amount:rev,source:'driver' as const,overridden:false},{konto:1310,month_index:m,amount:-2000-Math.max(0,rev-60000)/2,source:'loen' as const,overridden:false},{konto:2217,month_index:m,amount:-1000,source:'loen' as const,overridden:false}]).flat();
   const low=figures({rules:r,entries:fee(70000)}), high=figures({rules:r,entries:fee(100000)});
   expect(low.salaries).toEqual(high.salaries);expect(low.salaries[0]).toBe(1000);
   expect(low.costs[0]).toBe(2000);expect(high.costs[0]).toBe(2000);
@@ -66,3 +66,4 @@ describe('Subcontractor fee kept apart from salary and costs',()=>{
  });
 });
 describe('Per-person salary lines',()=>{ it('lists each fixed salary and fee separately',()=>{const r={...rules,salaries:[...rules.salaries,{year:2027,person:'Jonathan',konto:1310,monthly_amount:0,from_month:1,to_month:12,method:'pct_over' as const,pct:50,threshold:5000}]};const f=figures({rules:r});expect(f.people).toEqual([{person:'Charlotte',kind:'loen',total:12000},{person:'Jonathan',kind:'honorar',total:30000}]);});});
+describe('Owner draw added back to tax basis',()=>{ it('taxes result before Charlotte\'s 2216 withdrawals',()=>{const r={...rules,salaries:[{...rules.salaries[0],konto:2216}]};const rows=plRows.map(x=>x.nr===2217?{...x,nr:2216}:x);const f=figures({rules:r,plRows:rows,entries:entries.map(e=>e.konto===2217?{...e,konto:2216}:e)});expect(f.taxBasis).toBe(96000);expect(f.tax).toBe(43200);});});

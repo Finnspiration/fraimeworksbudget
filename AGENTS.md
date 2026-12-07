@@ -6,3 +6,4 @@
 - Draft regeneration atomically replaces non-overridden entries under a per-year lock; immutable version snapshots retain rules and financial context while revisions use budget-scoped copied rules.
 - Future-year scenario and follow-up liquidity reuse the shared VAT/cashflow calculation with explicit settlement schedules and prior-year projected opening balances; the 2026 default calculation path remains unchanged.
 - Resolve e-conomic activation with a dedicated applied/non-undone query, never the limited recent-run history; loading or failed status must not enable initial replacement.
+- Owner withdrawals (OWNER_DRAW_KONTI, 2216) are added back to the tax basis in the comparison, SkatTab and budget_transfer_tax alike, so preview and transfer agree.

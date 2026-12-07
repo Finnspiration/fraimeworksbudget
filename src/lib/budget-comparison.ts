@@ -14,6 +14,8 @@ export const SCENARIOS: BudgetScenario[] = ['forsigtig', 'forventet', 'ambitiøs
 export const SCENARIO_LABELS = { forsigtig: 'Forsigtig', forventet: 'Forventet', ambitiøs: 'Ambitiøs' };
 export const BUSINESS_BREAK_EVEN = 47800;
 export const BUSINESS_THRESHOLD = 60000;
+/** Owner's withdrawals (Charlotte, 2216) are private draws: shown as salary but added back to the B-skat basis. */
+export const OWNER_DRAW_KONTI = [2216];
 const months = () => new Array<number>(12).fill(0);
 
 export function isBudgetLocked(b: Pick<BudgetVersion, 'status' | 'frozen' | 'is_reference'>) {
@@ -123,7 +125,9 @@ export function computeScenarioFigures(input: {
     if (hit) hit.total+=total; else people.push({person:sr.person,kind,total});
   }
   const result=revenue.map((v,m)=>v-costs[m]-salaries[m]-honorar[m]);
-  const tax=Math.max(sumArr(result),0)*context.skatPct/100;
+  const ownerDraw=entries.filter(e=>acctSet.has(e.konto) && OWNER_DRAW_KONTI.includes(e.konto)).reduce((s,e)=>s-Number(e.amount),0);
+  const taxBasis=sumArr(result)+ownerDraw;
+  const tax=Math.max(taxBasis,0)*context.skatPct/100;
   const proposedRates=splitTax(tax,dueDatesForYear(input.rates,year));
   const breakEven=(sumArr(costs)+sumArr(salaries)+sumArr(honorar))/12;
   const above=revenue.map((v,m)=>v>breakEven ? m : -1).filter(m=>m>=0);
@@ -140,7 +144,7 @@ export function computeScenarioFigures(input: {
   const weightSum=sumArr(weights);
   const count=rules.drivers.reduce((s,d)=>s+Math.max(0,d.count),0)*(settings.newCountPct[scenario]/100);
   const starts=weights.map(w=>count*(weightSum ? w/weightSum : 1/12));
-  return { people,entries,revenue,costs,salaries,honorar,known,fresh,result,tax,afterTax:sumArr(result)-tax,proposedRates,breakEven,above,bank,lowest,lowestMonth,starts,settlements,belowBuffer:bank.map((v,m)=>v<context.bufferKr ? m : -1).filter(m=>m>=0) };
+  return { taxBasis,people,entries,revenue,costs,salaries,honorar,known,fresh,result,tax,afterTax:sumArr(result)-tax,proposedRates,breakEven,above,bank,lowest,lowestMonth,starts,settlements,belowBuffer:bank.map((v,m)=>v<context.bufferKr ? m : -1).filter(m=>m>=0) };
 }
 
 /** Carry each prior year's existing hybrid liquidity calculation forward, never reuse 2026 primo for 2027. */
