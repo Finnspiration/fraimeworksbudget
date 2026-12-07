@@ -1,6 +1,7 @@
 import type { BskatRate, LiquidityConfig, PLRow, Transaction } from '@/data/budget-constants';
 import { computePL, computeRealized, computeLiquiditySection, computeBudgetMomsPerMonth, computeRealMomsPerMonth, getRevenueAccounts, sumArr } from '@/lib/budget-utils';
 import { computeRevenuePlan, computeGuideEntries, computeSalaryMonths, DEFAULT_BUDGET_SETTINGS, type BudgetScenario, type BudgetGuideSettings, type GuideEntry, type CostRule, type SalaryRule, type BudgetDriver, type KnownJob } from './budget-guide';
+import { activeRepaymentPlan, repaymentTotals, type RepaymentPlan } from './repayment-plan';
 
 export interface RuleSnapshot { costRules: CostRule[]; salaries: SalaryRule[]; drivers: BudgetDriver[]; knownJobs: KnownJob[] }
 export interface Approval { user_id: string; at: string }
@@ -9,7 +10,7 @@ export interface BudgetVersion {
   name: string; is_active: boolean; frozen: boolean; is_reference: boolean; selected_for_approval: boolean;
   settings: unknown; approvals: unknown; rule_snapshot: unknown; financial_context: unknown;
 }
-export interface FinancialContext { opening: number; skatPct: number; previousVat: number[]; bufferKr: number }
+export interface FinancialContext { opening: number; skatPct: number; previousVat: number[]; bufferKr: number; repaymentPlan?: RepaymentPlan }
 export const SCENARIOS: BudgetScenario[] = ['forsigtig', 'forventet', 'ambitiøs'];
 export const SCENARIO_LABELS = { forsigtig: 'Forsigtig', forventet: 'Forventet', ambitiøs: 'Ambitiøs' };
 export const BUSINESS_BREAK_EVEN = 47800;
@@ -180,18 +181,20 @@ export function computeScenarioFigures(input: {
   const netVat=vat.salgs.map((v,m)=>v-vat.kob[m]);
   const settlements=[sumArr(netVat,0,2),sumArr(netVat,3,5),sumArr(netVat,6,8),sumArr(netVat,9,11)];
   const bank=computeLiquiditySection({pl,plRows,txns:[],momsBetalt:settlements,bskat:proposedRates,andenGeld:0,
-    config:{primoSaldo:context.opening,driftskontoKonti:[],momsAfregningKonti:[],bskatKonti:[],andenGeldKonti:[]},budgetMomsPayments:vatPayments(settlements,context.previousVat),nReal:0,year}).find(r=>r.id==='liq_drift')?.b ?? months();
+    config:{primoSaldo:context.opening,driftskontoKonti:[],momsAfregningKonti:[],bskatKonti:[],andenGeldKonti:[]},budgetMomsPayments:vatPayments(settlements,context.previousVat),repaymentPlan:context.repaymentPlan,nReal:0,year}).find(r=>r.id==='liq_drift')?.b ?? months();
 
   const lowest=Math.min(...bank), lowestMonth=bank.indexOf(lowest);
   const weights=settings.seasonWeights.map(w=>Math.max(0,w));
   const weightSum=sumArr(weights);
   const count=rules.drivers.reduce((s,d)=>s+Math.max(0,d.count),0)*(settings.newCountPct[scenario]/100);
   const starts=weights.map(w=>count*(weightSum ? w/weightSum : 1/12));
-  return { taxBasis,people,entries,revenue,costs,salaries,honorar,known,fresh,result,tax,afterTax:sumArr(result)-tax,proposedRates,breakEven,above,bank,lowest,lowestMonth,starts,settlements,belowBuffer:bank.map((v,m)=>v<context.bufferKr ? m : -1).filter(m=>m>=0) };
+  const repayment = activeRepaymentPlan(context.repaymentPlan, year);
+  const priorDebt = repayment ? repaymentTotals(repayment) : null;
+  return { priorDebt,taxBasis,people,entries,revenue,costs,salaries,honorar,known,fresh,result,tax,afterTax:sumArr(result)-tax,proposedRates,breakEven,above,bank,lowest,lowestMonth,starts,settlements,belowBuffer:bank.map((v,m)=>v<context.bufferKr ? m : -1).filter(m=>m>=0) };
 }
 
 /** Carry each prior year's existing hybrid liquidity calculation forward, never reuse 2026 primo for 2027. */
-export function openingForYear(input: { year:number; budgets:BudgetVersion[]; entries:Record<string,GuideEntry[]>; txns:Transaction[]; plRows:PLRow[]; config:LiquidityConfig; rates:BskatRate[]; momsBetalt:number[]; momsByYear?:Record<number,number[]>; andenGeldByYear?:Record<number,number>; nReal:number; andenGeld:number }) {
+export function openingForYear(input: { year:number; budgets:BudgetVersion[]; entries:Record<string,GuideEntry[]>; txns:Transaction[]; plRows:PLRow[]; config:LiquidityConfig; rates:BskatRate[]; momsBetalt:number[]; momsByYear?:Record<number,number[]>; andenGeldByYear?:Record<number,number>; repaymentPlans?:Record<number,RepaymentPlan>; nReal:number; andenGeld:number }) {
   let opening=input.config.primoSaldo, previousVat=months().slice(0,4);
   const currentYear=new Date().getFullYear();
   for(let y=2026; y<input.year; y++) {
@@ -205,7 +208,7 @@ export function openingForYear(input: { year:number; budgets:BudgetVersion[]; en
     pl.res={ r:months().map((_,m)=>acct.reduce((s,r)=>s+(pl[r.nr ?? 0]?.r[m] ?? 0),0)), b:months().map((_,m)=>acct.reduce((s,r)=>s+(pl[r.nr ?? 0]?.b[m] ?? 0),0)) };
     const quarterBudget=quarterlyVat(pl,input.plRows,[],y,0);
     const quarterProjected=quarterlyVat(pl,input.plRows,txns,y,nReal);
-    const rows=computeLiquiditySection({pl,plRows:input.plRows,txns,momsBetalt:input.momsByYear ? (input.momsByYear[y] ?? [0,0,0,0]) : input.momsBetalt,bskat:input.rates,andenGeld:input.andenGeldByYear ? (input.andenGeldByYear[y] ?? 0) : input.andenGeld,config:{...input.config,primoSaldo:opening},nReal,year:y,
+    const rows=computeLiquiditySection({pl,plRows:input.plRows,txns,momsBetalt:input.momsByYear ? (input.momsByYear[y] ?? [0,0,0,0]) : input.momsBetalt,bskat:input.rates,andenGeld:input.andenGeldByYear ? (input.andenGeldByYear[y] ?? 0) : input.andenGeld,config:{...input.config,primoSaldo:opening},nReal,year:y,repaymentPlan:input.repaymentPlans?.[y],
       ...(y>2026 ? {budgetMomsPayments:vatPayments(quarterBudget,previousVat),projectedMomsPayments:vatPayments(quarterProjected,previousVat)} : {})});
     opening=rows.find(r=>r.id==='liq_drift')?.proj?.[11] ?? opening;
     previousVat=quarterProjected;

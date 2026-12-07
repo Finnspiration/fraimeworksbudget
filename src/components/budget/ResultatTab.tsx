@@ -9,6 +9,7 @@ import { CellWithTooltip } from '@/components/budget/CellWithTooltip';
 import type { FutureExpense } from '@/hooks/use-future-expenses';
 import CommentButton from '@/components/CommentButton';
 import BudgetRevisionFollowUp from './BudgetRevisionFollowUp';
+import type { RepaymentPlan } from '@/lib/repayment-plan';
 
 interface Props {
   pl: Record<string | number, PLValues>;
@@ -28,6 +29,7 @@ interface Props {
   andenGeld?: number;
   liquidityConfig?: LiquidityConfig;
   budgetMomsPayments?: number[]; projectedMomsPayments?: number[];
+  repaymentPlan?: RepaymentPlan;
   year: number;
   hasBudget: boolean;
   isDraft?: boolean;
@@ -110,7 +112,7 @@ function FixedBudgetCell({ budgetValue, futureValue, dimmed, isExpense, onSave }
   return <EditableBudgetCell value={budgetValue} dimmed={dimmed} isExpense={isExpense} onSave={onSave} />;
 }
 
-export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, budgetMode, setBudgetMode, activePL, txns = [], pipelineJobs = [], futureExpenses = [], futureExpensesBudget = {}, momsBetalt = [0,0,0,0], bskat = [], andenGeld = 0, liquidityConfig, year, hasBudget, isDraft, onOpenGuide, locked, originalPL, revisedPL, budgetMomsPayments, projectedMomsPayments }: Props) {
+export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, budgetMode, setBudgetMode, activePL, txns = [], pipelineJobs = [], futureExpenses = [], futureExpensesBudget = {}, momsBetalt = [0,0,0,0], bskat = [], andenGeld = 0, liquidityConfig, year, hasBudget, isDraft, onOpenGuide, locked, originalPL, revisedPL, budgetMomsPayments, projectedMomsPayments, repaymentPlan }: Props) {
   const isDynamic = budgetMode === 'dynamic';
 
   // Determine which accounts are revenue (positive convention) vs expense (negative convention)
@@ -270,9 +272,9 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
     if (!liquidityConfig) return [];
     return computeLiquiditySection({
       pl, plRows: activePL, txns, momsBetalt, bskat, andenGeld,
-      config: liquidityConfig, nReal, year, budgetMomsPayments, projectedMomsPayments,
+      config: liquidityConfig, nReal, year, budgetMomsPayments, projectedMomsPayments, repaymentPlan,
     });
-  }, [pl, activePL, txns, momsBetalt, bskat, andenGeld, liquidityConfig, nReal, year, budgetMomsPayments, projectedMomsPayments]);
+  }, [pl, activePL, txns, momsBetalt, bskat, andenGeld, liquidityConfig, nReal, year, budgetMomsPayments, projectedMomsPayments, repaymentPlan]);
 
   const liqCollapsed = collapsedSecs['__liq__'];
   const liqSection = useMemo(() => {

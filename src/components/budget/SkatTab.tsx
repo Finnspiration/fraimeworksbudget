@@ -12,6 +12,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { ChevronsUpDown } from 'lucide-react';
 import type { Transaction, BskatRate, PLRow } from '@/data/budget-constants';
 import type { ScenarioBudgetOption } from '@/hooks/use-scenario-budgets';
+import RepaymentPlanSection from './RepaymentPlanSection';
+import type { RepaymentPlan } from '@/lib/repayment-plan';
 
 interface Props {
   pl: Record<string | number, PLValues>;
@@ -36,9 +38,11 @@ interface Props {
   scenarios?: ScenarioBudgetOption[];
   scenario?: string | null;
   onScenarioChange?: (v: string | null) => void;
+  repaymentPlan: RepaymentPlan;
+  onSaveRepaymentPlan: (plan: RepaymentPlan) => Promise<void>;
 }
 
-export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMomsBetalt, bskat, setBskat, andenGeld, setAndenGeld, skatPct, setSkatPct, virksomhedstype, setVirksomhedstype, budgetMode, setBudgetMode, liquidityConfig, setLiquidityConfig, year, scenarios = [], scenario = null, onScenarioChange }: Props) {
+export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMomsBetalt, bskat, setBskat, andenGeld, setAndenGeld, skatPct, setSkatPct, virksomhedstype, setVirksomhedstype, budgetMode, setBudgetMode, liquidityConfig, setLiquidityConfig, year, scenarios = [], scenario = null, onScenarioChange, repaymentPlan, onSaveRepaymentPlan }: Props) {
   const quarters = useMemo(() => [
     { id: 1, label: 'Q1 Jan-Mar', months: [0, 1, 2], forfald: `01-07-${year}` },
     { id: 2, label: 'Q2 Apr-Jun', months: [3, 4, 5], forfald: `01-10-${year}` },
@@ -86,6 +90,7 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
 
   return (
     <div className="space-y-6">
+      {year > 2026 && <RepaymentPlanSection key={year} plan={repaymentPlan} onSave={onSaveRepaymentPlan}/>}
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-sm font-semibold">🏢 Virksomhedstype</CardTitle>

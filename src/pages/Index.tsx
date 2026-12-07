@@ -160,7 +160,7 @@ export default function Index() {
           <TabsContent value="resultat">
             <ResultatTab pl={mergedPL} nReal={state.nReal} setNReal={state.setNReal} budget={mergedBudget} setBudget={state.setBudget} budgetMode={state.budgetMode} setBudgetMode={state.setBudgetMode} activePL={state.activePL}
               txns={state.yearTxns} pipelineJobs={pipelineJobs} futureExpenses={activeExpenses} futureExpensesBudget={state.usesVersionedBudget ? {} : futureExpensesBudget} locked={state.activeBudgetRow?.status !== 'kladde' || state.activeBudgetRow?.frozen || state.activeBudgetRow?.is_reference}
-              momsBetalt={state.momsBetalt} bskat={state.bskat} andenGeld={state.andenGeld} liquidityConfig={state.yearLiquidityConfig} budgetMomsPayments={state.budgetMomsPayments} projectedMomsPayments={state.projectedMomsPayments}
+              momsBetalt={state.momsBetalt} bskat={state.bskat} andenGeld={state.andenGeld} liquidityConfig={state.yearLiquidityConfig} budgetMomsPayments={state.budgetMomsPayments} projectedMomsPayments={state.projectedMomsPayments} repaymentPlan={state.repaymentPlan}
               originalPL={state.originalPL} revisedPL={state.revisedPL} year={state.selectedYear} hasBudget={state.hasBudget} isDraft={state.isDraftBudget} onOpenGuide={() => setTab('guide')} />
           </TabsContent>
           <TabsContent value="guide">
@@ -173,6 +173,7 @@ export default function Index() {
               futureExpenses={activeExpenses}
               pipelineJobs={pipelineJobs}
               liquidityConfig={state.liquidityConfig} bskat={state.allBskat} momsBetalt={state.momsBetalt} skatPct={state.skatPct} nReal={state.nReal} andenGeld={state.andenGeld}
+              momsByYear={state.momsByYear} andenGeldByYear={state.andenGeldByYear} repaymentPlans={state.repaymentPlans}
             />
           </TabsContent>
           <TabsContent value="pipeline">
@@ -188,6 +189,7 @@ export default function Index() {
               budgetMode={state.budgetMode} setBudgetMode={state.setBudgetMode}
               liquidityConfig={state.liquidityConfig} setLiquidityConfig={state.setLiquidityConfig}
               scenarios={scenarioBudgets.scenarios} scenario={skatScenario} onScenarioChange={setSkatScenario}
+              repaymentPlan={state.repaymentPlan} onSaveRepaymentPlan={state.saveRepaymentPlan}
               year={state.selectedYear} />
           </TabsContent>
           <TabsContent value="udgifter">

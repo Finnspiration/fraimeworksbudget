@@ -8,9 +8,10 @@ import type { BskatRate, LiquidityConfig, PLRow, Transaction } from '@/data/budg
 import { computeScenarioFigures, openingForYear, guideSettings, type BudgetVersion, type FinancialContext, type RuleSnapshot } from '@/lib/budget-comparison';
 import type { GuideEntry, BudgetScenario } from '@/lib/budget-guide';
 import { toast } from 'sonner';
+import { readRepaymentPlan, repaymentKey, type RepaymentPlan } from '@/lib/repayment-plan';
 
 type Guide = ReturnType<typeof useBudgetGuide>;
-export function useBudgetComparison(guide: Guide, input: {year:number; plRows:PLRow[]; txns:Transaction[]; config:LiquidityConfig; rates:BskatRate[]; momsBetalt:number[]; nReal:number; skatPct:number; andenGeld:number}) {
+export function useBudgetComparison(guide: Guide, input: {year:number; plRows:PLRow[]; txns:Transaction[]; config:LiquidityConfig; rates:BskatRate[]; momsBetalt:number[]; momsByYear?:Record<number,number[]>; andenGeldByYear?:Record<number,number>; repaymentPlans?:Record<number,RepaymentPlan>; nReal:number; skatPct:number; andenGeld:number}) {
   const qc=useQueryClient();
   const {user,isAdmin}=useAuth();
   const [busy,setBusy]=useState(false);
@@ -40,13 +41,14 @@ export function useBudgetComparison(guide: Guide, input: {year:number; plRows:PL
   const context=useMemo(()=>({
     ...openingForYear({...input,budgets:(budgetsQuery.data ?? []) as BudgetVersion[],entries:entryQuery.data ?? {}}),
     skatPct:input.skatPct, bufferKr:Number(settingsQuery.data?.bufferKr ?? guide.settings.bufferKr ?? 50000),
+    repaymentPlan: readRepaymentPlan(settingsQuery.data?.[repaymentKey(input.year)],input.year),
   }),[input,guide.settings.bufferKr,budgetsQuery.data,entryQuery.data,settingsQuery.data]);
   const rules:RuleSnapshot={costRules:guide.costRules,salaries:guide.salaries,drivers:guide.drivers,knownJobs:guide.knownJobs};
   const comparisons=guide.versions.filter(b=>b.version===Math.max(...guide.versions.map(b=>b.version))).map(b=>{
     const snap=b.rule_snapshot as Partial<RuleSnapshot>;
     const ownRules=snap?.costRules ? snap as RuleSnapshot : rules;
     const frozenContext=b.financial_context as Partial<FinancialContext>;
-    const ctx=b.frozen && frozenContext.opening!=null ? {...context,...frozenContext} : context;
+    const ctx=b.frozen && frozenContext.opening!=null ? {...context,...frozenContext,repaymentPlan:frozenContext.repaymentPlan} : context;
     return {budget:b,figures:computeScenarioFigures({ ...input, scenario:b.scenario as BudgetScenario,
       rules:ownRules,settings:guideSettings(b.settings),entries:entryQuery.data ? entryQuery.data[b.id] ?? [] : undefined,context:ctx })};
   });
@@ -54,7 +56,7 @@ export function useBudgetComparison(guide: Guide, input: {year:number; plRows:PL
   for(const b of guide.versions.filter(b=>b.is_reference && !comparisons.some(c=>c.budget.scenario===b.scenario))) {
     const snap=b.rule_snapshot as RuleSnapshot;
     comparisons.push({budget:b,figures:computeScenarioFigures({...input,scenario:b.scenario as BudgetScenario,rules:snap.costRules ? snap : rules,
-      settings:guideSettings(b.settings),entries:entryQuery.data?.[b.id],context:{...context,...b.financial_context as Partial<FinancialContext>}})});
+      settings:guideSettings(b.settings),entries:entryQuery.data?.[b.id],context:{...context,...b.financial_context as Partial<FinancialContext>,repaymentPlan:(b.financial_context as Partial<FinancialContext>)?.repaymentPlan}})});
   }
   comparisons.sort((a,b)=>['forsigtig','forventet','ambitiøs'].indexOf(a.budget.scenario)-['forsigtig','forventet','ambitiøs'].indexOf(b.budget.scenario));
   const refresh=async()=>{

@@ -9,6 +9,7 @@ import {
 import { openingForYear, computeVersionedPL, quarterlyVat, vatPayments, type BudgetVersion } from '@/lib/budget-comparison';
 import type { GuideEntry } from '@/lib/budget-guide';
 import { computeRealized, computePL, computeDynamicBudget } from '@/lib/budget-utils';
+import { readRepaymentPlan, repaymentKey, repaymentError, type RepaymentPlan } from '@/lib/repayment-plan';
 
 // ─── helpers ───────────────────────────────────────────────────────
 function plRowToDb(row: PLRow, i: number) {
@@ -288,6 +289,16 @@ export function useDbState() {
   });
 
   const selectedYear = Number(settings?.selected_year ?? YEAR);
+  const repaymentPlan = useMemo(() => readRepaymentPlan(settings?.[repaymentKey(selectedYear)], selectedYear), [settings, selectedYear]);
+  const repaymentPlans = useMemo(() => Object.fromEntries(Object.entries(settings ?? {}).filter(([key])=>key.startsWith('repayment_plan_')).map(([key,value])=>{const y=Number(key.slice('repayment_plan_'.length));return [y,readRepaymentPlan(value,y)];})), [settings]);
+  const saveRepaymentPlan = useCallback(async (plan: RepaymentPlan) => {
+    const validation = repaymentError(plan);
+    if (validation) throw new Error(validation);
+    const key = repaymentKey(plan.year);
+    const {error} = await supabase.from('settings').upsert({key, value: JSON.parse(JSON.stringify(plan))}, {onConflict:'key'});
+    if (error) throw new Error(error.message);
+    await qc.invalidateQueries({queryKey:['db_settings']});
+  }, [qc]);
   const activeBudgetRow = useMemo(
     () =>
       budgets.find(b => b.year === selectedYear && b.is_active) ??
@@ -542,7 +553,7 @@ export function useDbState() {
       return result;
     },
   });
-  const priorLiquidity = selectedYear>2026 ? openingForYear({year:selectedYear,budgets:budgets as BudgetVersion[],entries:allBudgetEntries,txns,plRows:activePL,config:liquidityConfig,rates:allBskat,momsBetalt,momsByYear,andenGeldByYear,nReal:Number(settings?.n_real ?? 2),andenGeld}) : null;
+  const priorLiquidity = selectedYear>2026 ? openingForYear({year:selectedYear,budgets:budgets as BudgetVersion[],entries:allBudgetEntries,txns,plRows:activePL,config:liquidityConfig,rates:allBskat,momsBetalt,momsByYear,andenGeldByYear,repaymentPlans,nReal:Number(settings?.n_real ?? 2),andenGeld}) : null;
   const yearLiquidityConfig = priorLiquidity ? {...liquidityConfig,primoSaldo:priorLiquidity.opening} : liquidityConfig;
   const budgetMomsPayments = priorLiquidity ? vatPayments(quarterlyVat(pl,activePL,[],selectedYear,0),priorLiquidity.previousVat) : undefined;
   const projectedMomsPayments = priorLiquidity ? vatPayments(quarterlyVat(pl,activePL,yearTxns,selectedYear,nReal),priorLiquidity.previousVat) : undefined;
@@ -562,6 +573,7 @@ export function useDbState() {
     budget, setBudget, activeBudget,
     budgets, activeBudgetRow, hasBudget, isDraftBudget, originalPL, revisedPL, usesVersionedBudget,
     selectedYear, setSelectedYear, availableYears,
+    repaymentPlan, repaymentPlans, saveRepaymentPlan, momsByYear, andenGeldByYear,
     nReal, setNReal,
     momsBetalt, setMomsBetalt,
     bskat, allBskat, setBskat,

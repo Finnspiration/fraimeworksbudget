@@ -19,3 +19,11 @@
 # Tilbudsfravalg
 
 - [x] Fjern fravalgte og udgåede tilbud helt fra budgetguidens liste og test 0 kr. i budgettet.
+
+# Konfigurerbar afdragsplan 2027
+
+- [x] Redigerbar B-skat- og momsrestgæld fra 2026 samt forventet 20.000 kr. betaling til B-skat før årsskiftet.
+- [x] Afdrag pr. måned i 2027 under Skat & Moms, gemt fælles og årsspecifikt.
+- [x] Indregn afdrag i scenarier og driftskontoprognoser uden dobbelt momsbetaling eller ændret driftsresultat.
+- [x] Tests og indlogget gem/genindlæs-kontrol af særskilt testplan; 2027 afventer brugerens valgte afdragsfordeling og aktivering.
+- [x] B-skat Q4 2026 er yderligere 65.000 kr.; samlet restgæld efter forventet betaling: 162.000 kr.

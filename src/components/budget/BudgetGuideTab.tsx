@@ -19,6 +19,7 @@ import type { BskatRate, LiquidityConfig, PLRow, Transaction } from '@/data/budg
 import type { FutureExpense } from '@/hooks/use-future-expenses';
 import type { PipelineJobWithCustomer } from '@/hooks/use-pipeline';
 import { toast } from 'sonner';
+import type { RepaymentPlan } from '@/lib/repayment-plan';
 
 interface Props {
   year: number;
@@ -29,6 +30,7 @@ interface Props {
   futureExpenses: FutureExpense[];
   pipelineJobs: PipelineJobWithCustomer[];
   liquidityConfig: LiquidityConfig; bskat: BskatRate[]; momsBetalt: number[]; skatPct: number; nReal: number; andenGeld: number;
+  momsByYear?: Record<number,number[]>; andenGeldByYear?:Record<number,number>; repaymentPlans?:Record<number,RepaymentPlan>;
 }
 
 const STEPS = [
@@ -42,7 +44,7 @@ const STEPS = [
 ];
 
 export default function BudgetGuideTab({
-  year, availableYears, onSelectYear, plRows, allTxns, futureExpenses, pipelineJobs, liquidityConfig, bskat, momsBetalt, skatPct, nReal, andenGeld,
+  year, availableYears, onSelectYear, plRows, allTxns, futureExpenses, pipelineJobs, liquidityConfig, bskat, momsBetalt, skatPct, nReal, andenGeld, momsByYear, andenGeldByYear, repaymentPlans,
 }: Props) {
   const [step, setStep] = useState(1);
   const [starting, setStarting] = useState(false);
@@ -50,7 +52,7 @@ export default function BudgetGuideTab({
   const guide = useBudgetGuide(year, plRows, allTxns, futureExpenses, pipelineJobs, step === 2);
   const hasDrafts = guide.versions.length > 0;
   const startState = guideStartState(year, guide.versions);
-  const comparison = useBudgetComparison(guide, {year,plRows,txns:allTxns,config:liquidityConfig,rates:bskat,momsBetalt,skatPct,nReal,andenGeld});
+  const comparison = useBudgetComparison(guide, {year,plRows,txns:allTxns,config:liquidityConfig,rates:bskat,momsBetalt,skatPct,nReal,andenGeld,momsByYear,andenGeldByYear,repaymentPlans});
 
   const totals = useMemo(() => {
     const figures = comparison.comparisons.find(c => c.budget.id === guide.viewBudget?.id)?.figures;
