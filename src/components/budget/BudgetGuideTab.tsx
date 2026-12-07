@@ -62,12 +62,15 @@ export default function BudgetGuideTab({
       (sum, r) => sum + sumArr(computeCostRuleMonths(r, allTxns, guide.settings.priceIncreasePct, guide.revenuePlan.totalByMonth)),
       0
     );
-    const loen = guide.salaries.reduce(
+    // Subcontractor fees count as costs, as in the scenario figures above.
+    const salarySum = (fee: boolean) => guide.salaries.filter(s => (s.method === 'pct_over') === fee).reduce(
       (sum, s) => sum + sumArr(computeSalaryMonths(s, guide.revenuePlan.totalByMonth)),
       0
     );
-    const resultat = omsaetning - omkostninger - loen;
-    return { omsaetning, omkostninger, loen, resultat };
+    const loen = salarySum(false);
+    const honorar = salarySum(true);
+    const resultat = omsaetning - omkostninger - honorar - loen;
+    return { omsaetning, omkostninger: omkostninger + honorar, loen, resultat };
   }, [guide.costRules, guide.salaries, guide.settings.priceIncreasePct, guide.revenuePlan, allTxns, comparison.comparisons, comparison.loading, guide.viewBudget?.id]);
 
   const handleStart = async () => {
