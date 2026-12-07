@@ -1,5 +1,5 @@
 import { PL, type PLRow, YEAR, type BskatRate, type LiquidityConfig } from '@/data/budget-constants';
-import { activeRepaymentPlan, type RepaymentPlan } from './repayment-plan';
+import { activeRepaymentPlan, gaeldMonthsOf, type RepaymentPlan } from './repayment-plan';
 
 export interface PLValues {
   r: number[];
@@ -309,7 +309,7 @@ export function computeEconomicMomsSkyldig(
 }
 
 /**
- * Compute the liquidity & debt section rows (moms, B-skat, øvrig gæld, driftskonto).
+ * Compute the liquidity & debt section rows (moms, B-skat, Gældsstyrelsen, driftskonto).
  * Returns rows with the same shape as PLValues rows.
  */
 export interface LiquidityRow {
@@ -342,6 +342,7 @@ export function computeLiquiditySection(params: {
   const repayment = activeRepaymentPlan(params.repaymentPlan, year);
   const priorBskat = repayment?.bskatMonths ?? Array<number>(12).fill(0);
   const priorVat = repayment?.vatMonths ?? Array<number>(12).fill(0);
+  const priorGaeld = repayment ? gaeldMonthsOf(repayment) : Array<number>(12).fill(0);
 
   const budgetMoms = computeBudgetMomsPerMonth(pl, plRows);
   const realMoms = computeRealMomsPerMonth(txns, plRows, year);
@@ -420,11 +421,12 @@ export function computeLiquiditySection(params: {
     bskatReal[m] += val;
   });
 
-  // Anden gæld — budget: place total in December (single lump-sum surrogate)
+  // Gældsstyrelsen — budget: an active repayment plan spreads the debt over its months;
+  // without one the total falls in December as a single lump-sum surrogate.
   const andenGeldBudget = new Array(12).fill(0);
-  andenGeldBudget[11] = Number(andenGeld || 0);
+  if (!repayment) andenGeldBudget[11] = Number(andenGeld || 0);
 
-  // Anden gæld — realized: transactions on andenGeldKonti
+  // Gældsstyrelsen — realized: transactions on andenGeldKonti
   const andenGeldReal = new Array(12).fill(0);
   const andenGeldSet = new Set(config.andenGeldKonti || []);
   if (andenGeldSet.size) {
@@ -470,7 +472,7 @@ export function computeLiquiditySection(params: {
       : (resRow?.r[i] || 0) + realMoms.salgs[i] - realMoms.kob[i]
         - momsBetaltReal[i] - bskatReal[i] - andenGeldReal[i];
     const cfB = (resRow?.b[i] || 0) + budgetMoms.salgs[i] - budgetMoms.kob[i]
-      - momsBetaltBudget[i] - bskatBudget[i] - andenGeldBudget[i] - priorBskat[i] - priorVat[i];
+      - momsBetaltBudget[i] - bskatBudget[i] - andenGeldBudget[i] - priorBskat[i] - priorVat[i] - priorGaeld[i];
     accR += cfR;
     accB += cfB;
     const cfP = params.projectedMomsPayments ? cfB + momsBetaltBudget[i] - ((repayment && (i === 0 || i === 3)) ? 0 : (params.projectedMomsPayments[i] || 0)) : cfB;
@@ -486,10 +488,11 @@ export function computeLiquiditySection(params: {
     { id: 'liq_nettomoms', label: 'Netto moms (skyldig)', r: nettoMomsR, b: nettoMomsB, invertColor: true },
     { id: 'liq_moms_betalt', label: 'Moms betalt til Skat', r: momsBetaltReal, b: momsBetaltBudget, invertColor: true },
     { id: 'liq_bskat', label: 'B-skat / Aconto skat', r: bskatReal, b: bskatBudget, invertColor: true },
-    { id: 'liq_andengeld', label: 'Øvrig gæld', r: andenGeldReal, b: andenGeldBudget, invertColor: true },
+    { id: 'liq_andengeld', label: 'Gældsstyrelsen', r: andenGeldReal, b: andenGeldBudget, invertColor: true },
     ...(repayment ? [
       {id:'liq_prior_bskat', label:`Afdrag B-skat fra ${repayment.sourceYear} (plan)`, r:Array<number>(12).fill(0), b:priorBskat, invertColor:true},
       {id:'liq_prior_vat', label:`Afdrag moms fra ${repayment.sourceYear} (plan)`, r:Array<number>(12).fill(0), b:priorVat, invertColor:true},
+      {id:'liq_prior_gaeld', label:'Afdrag Gældsstyrelsen (plan)', r:Array<number>(12).fill(0), b:priorGaeld, invertColor:true},
     ] : []),
     { id: 'liq_drift', label: 'Driftskonto (saldo ultimo)', r: driftR, b: driftB, proj: driftProj, invertColor: false },
   ];

@@ -40,3 +40,7 @@
 # Løntyper
 
 - [x] Vælg netto, brutto eller underleverandør % pr. person under 6. Løn; typen styrer skattegrundlaget i estimater, break-even og B-skat-overførsel.
+
+# Gældsstyrelsen i afdragsplanen
+
+- [x] "Anden gæld"/"Øvrig gæld" hedder Gældsstyrelsen; beløbet indgår i afdragsplanen med egen månedskolonne og likviditetslinje i stedet for ét decemberbeløb.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultRepaymentPlan, repaymentTotals, repaymentError, repaymentVatPayments, spreadRepayment } from './repayment-plan';
+import { defaultRepaymentPlan, readRepaymentPlan, repaymentTotals, repaymentError, repaymentVatPayments, spreadRepayment } from './repayment-plan';
 import { computeScenarioFigures, openingForYear, type BudgetVersion } from './budget-comparison';
 import { computeLiquiditySection } from './budget-utils';
 import { DEFAULT_BUDGET_SETTINGS } from './budget-guide';
@@ -81,5 +81,41 @@ describe('Afdrag i budget og driftskonto',()=>{
     const input={year:2028,budgets:[prior],entries:{budget2027:[]},txns:[] as Transaction[],plRows,config:{...INIT_LIQUIDITY_CONFIG,primoSaldo:200000},rates:[],momsBetalt:[],nReal:0,andenGeld:0};
     const before=openingForYear(input),after=openingForYear({...input,repaymentPlans:{2027:plan}});
     expect(after.opening-before.opening).toBeCloseTo(-162000,2);
+  });
+});
+describe('Gældsstyrelsen in the repayment plan', () => {
+  const config = { primoSaldo: 0, driftskontoKonti: [], momsAfregningKonti: [], bskatKonti: [], andenGeldKonti: [] };
+  const liquidity = (plan: ReturnType<typeof readRepaymentPlan> | undefined) => computeLiquiditySection({
+    pl: {}, plRows: [], txns: [], momsBetalt: [0, 0, 0, 0], bskat: [], andenGeld: 64803, config, nReal: 0, year: 2027, repaymentPlan: plan });
+  const row = (rows: ReturnType<typeof liquidity>, id: string) => rows.find(r => r.id === id);
+
+  it('takes the amount from the former "Anden gæld" until the plan stores its own', () => {
+    expect(repaymentTotals(readRepaymentPlan(undefined, 2027, 64803)).gaeld).toBe(64803);
+    expect(repaymentTotals(readRepaymentPlan({ gaeld: 50000 }, 2027, 64803)).gaeld).toBe(50000);
+    expect(repaymentTotals(readRepaymentPlan(undefined, 2027, 64803)).total).toBe(162000 + 64803);
+  });
+
+  it('spreads the debt over the chosen months instead of one December amount', () => {
+    const plan = { ...readRepaymentPlan(undefined, 2027, 64803), enabled: true, gaeldMonths: spreadRepayment(64803, 0, 11) };
+    const rows = liquidity(plan);
+    expect(row(rows, 'liq_andengeld')!.b[11]).toBe(0);
+    expect(row(rows, 'liq_prior_gaeld')!.b[0]).toBe(5400.25);
+    expect(row(rows, 'liq_prior_gaeld')!.b.reduce((s, v) => s + v, 0)).toBeCloseTo(64803, 2);
+    expect(row(rows, 'liq_drift')!.b[0]).toBeCloseTo(-5400.25, 2);
+    expect(row(rows, 'liq_drift')!.b[11]).toBeCloseTo(-64803, 2);
+  });
+
+  it('keeps the December amount while no plan is active', () => {
+    const rows = liquidity(readRepaymentPlan(undefined, 2027, 64803));
+    expect(row(rows, 'liq_andengeld')!.b[11]).toBe(64803);
+    expect(row(rows, 'liq_prior_gaeld')).toBeUndefined();
+  });
+
+  it('rejects instalments above the debt and accepts plans saved before the field existed', () => {
+    const plan = { ...readRepaymentPlan(undefined, 2027, 1000), gaeldMonths: spreadRepayment(1200, 0, 11) };
+    expect(repaymentError(plan)).toBe('Afdragene til Gældsstyrelsen overstiger gælden hos Gældsstyrelsen.');
+    const { gaeld, gaeldMonths, ...legacy } = readRepaymentPlan(undefined, 2027);
+    expect(repaymentError(legacy)).toBeNull();
+    expect(repaymentTotals(legacy).total).toBe(162000);
   });
 });

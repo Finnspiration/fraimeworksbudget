@@ -401,9 +401,11 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
               <span className="font-medium tabular-nums">{fmt(totalBskatSkyldigt - totalBskatBetalt)}</span>
             </p>
             <p className="flex justify-between text-sm items-center">
-              <span>Anden gæld:</span>
-              <input type="number" value={andenGeld || ''} onChange={e => setAndenGeld(Number(e.target.value))}
-                className="w-28 text-right border border-border rounded px-2 py-0.5 text-primary bg-secondary text-xs tabular-nums" placeholder="0" />
+              <span>Gældsstyrelsen:{year > 2026 && <span className="block text-xs text-muted-foreground">Rettes i afdragsplanen</span>}</span>
+              {year > 2026
+                ? <span className="font-medium tabular-nums">{fmt(andenGeld)}</span>
+                : <input type="number" aria-label="Gældsstyrelsen" value={andenGeld || ''} onChange={e => setAndenGeld(Number(e.target.value))}
+                    className="w-28 text-right border border-border rounded px-2 py-0.5 text-primary bg-secondary text-xs tabular-nums" placeholder="0" />}
             </p>
             <div className="border-t pt-2 mt-2">
               <p className="flex justify-between text-sm font-bold">
@@ -448,7 +450,7 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
               onChange={v => setLiquidityConfig({ ...liquidityConfig, bskatKonti: v })}
             />
             <MultiKontoSelect
-              label="Øvrig gæld konti"
+              label="Gældsstyrelsen konti"
               acctList={activePL.filter(r => r.t === 'acct' || r.t === 'bal') as { nr: number; lbl: string }[]}
               value={liquidityConfig.andenGeldKonti}
               onChange={v => setLiquidityConfig({ ...liquidityConfig, andenGeldKonti: v })}

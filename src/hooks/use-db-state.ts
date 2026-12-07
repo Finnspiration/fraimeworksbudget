@@ -289,13 +289,14 @@ export function useDbState() {
   });
 
   const selectedYear = Number(settings?.selected_year ?? YEAR);
-  const repaymentPlan = useMemo(() => readRepaymentPlan(settings?.[repaymentKey(selectedYear)], selectedYear), [settings, selectedYear]);
-  const repaymentPlans = useMemo(() => Object.fromEntries(Object.entries(settings ?? {}).filter(([key])=>key.startsWith('repayment_plan_')).map(([key,value])=>{const y=Number(key.slice('repayment_plan_'.length));return [y,readRepaymentPlan(value,y)];})), [settings]);
+  const repaymentPlan = useMemo(() => readRepaymentPlan(settings?.[repaymentKey(selectedYear)], selectedYear, Number(settings?.[`anden_geld_${selectedYear}`] ?? 0)), [settings, selectedYear]);
+  const repaymentPlans = useMemo(() => Object.fromEntries(Object.entries(settings ?? {}).filter(([key])=>key.startsWith('repayment_plan_')).map(([key,value])=>{const y=Number(key.slice('repayment_plan_'.length));return [y,readRepaymentPlan(value,y,Number(settings?.[`anden_geld_${y}`] ?? 0))];})), [settings]);
   const saveRepaymentPlan = useCallback(async (plan: RepaymentPlan) => {
     const validation = repaymentError(plan);
     if (validation) throw new Error(validation);
     const key = repaymentKey(plan.year);
-    const {error} = await supabase.from('settings').upsert({key, value: JSON.parse(JSON.stringify(plan))}, {onConflict:'key'});
+    // The year's Gældsstyrelsen amount is kept in step so Overblik and Skat & Moms show the plan's figure.
+    const {error} = await supabase.from('settings').upsert([{key, value: JSON.parse(JSON.stringify(plan))}, {key:`anden_geld_${plan.year}`, value: plan.gaeld ?? 0}], {onConflict:'key'});
     if (error) throw new Error(error.message);
     await qc.invalidateQueries({queryKey:['db_settings']});
   }, [qc]);

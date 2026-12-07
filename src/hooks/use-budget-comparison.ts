@@ -41,7 +41,7 @@ export function useBudgetComparison(guide: Guide, input: {year:number; plRows:PL
   const context=useMemo(()=>({
     ...openingForYear({...input,budgets:(budgetsQuery.data ?? []) as BudgetVersion[],entries:entryQuery.data ?? {}}),
     skatPct:input.skatPct, bufferKr:Number(settingsQuery.data?.bufferKr ?? guide.settings.bufferKr ?? 50000),
-    repaymentPlan: readRepaymentPlan(settingsQuery.data?.[repaymentKey(input.year)],input.year),
+    repaymentPlan: readRepaymentPlan(settingsQuery.data?.[repaymentKey(input.year)],input.year,Number(settingsQuery.data?.[`anden_geld_${input.year}`] ?? 0)),
   }),[input,guide.settings.bufferKr,budgetsQuery.data,entryQuery.data,settingsQuery.data]);
   const rules:RuleSnapshot={costRules:guide.costRules,salaries:guide.salaries,drivers:guide.drivers,knownJobs:guide.knownJobs};
   const comparisons=guide.versions.filter(b=>b.version===Math.max(...guide.versions.map(b=>b.version))).map(b=>{

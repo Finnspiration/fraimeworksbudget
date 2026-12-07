@@ -377,7 +377,7 @@ export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = 
                 <span className={`font-medium tabular-nums ${debtData.skat > 0 ? 'text-destructive' : 'text-[hsl(var(--budget-positive))]'}`}>{fmt(debtData.skat)} kr</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Anden gæld</span>
+                <span className="text-muted-foreground">Gældsstyrelsen</span>
                 <span className={`font-medium tabular-nums ${debtData.andenGeld > 0 ? 'text-destructive' : 'text-[hsl(var(--budget-positive))]'}`}>{fmt(debtData.andenGeld)} kr</span>
               </div>
               <div className="border-t pt-2 flex justify-between font-semibold">
