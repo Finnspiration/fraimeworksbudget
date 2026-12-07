@@ -1,4 +1,7 @@
-import { OWNER_DRAW_KONTI } from '@/lib/budget-comparison';
+import AmountInput from './AmountInput';
+import { formatDkAmount, parseDkAmount } from '@/lib/dk-amount';
+import { OWNER_DRAW_KONTI, projectedTaxBasis } from '@/lib/budget-comparison';
+import { repaymentTotals } from '@/lib/repayment-plan';
 
 import { MONTHS, type LiquidityConfig } from '@/data/budget-constants';
 import { fmt, sumArr, resolveEffectiveMoms, computeBudgetMomsPerMonth, computeRealMomsPerMonth, type PLValues } from '@/lib/budget-utils';
@@ -89,7 +92,10 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
   // Net monthly draws (e.g. Charlotte) are private and not deductible; gross salaries via payroll (e.g. Finn) are deductible.
   const drawAt = (i: number) => ownerDrawKonti.reduce((s, k) => { const v = calcPL[k] as PLValues | undefined; return s + (v ? -(i < nReal ? v.r[i] : v.b[i]) : 0); }, 0);
   const resAt = (i: number) => (resRow ? (i < nReal ? resRow.r[i] : resRow.b[i]) : 0) + drawAt(i);
-  const projRes = MONTHS.reduce((s, _, i) => s + resAt(i), 0);
+  const projRes = projectedTaxBasis(calcPL, nReal, ownerDrawKonti);
+  // B-skat and VAT from the previous year sit in the repayment plan; Gældsstyrelsen is already in andenGeld.
+  const priorTotals = year > 2026 && repaymentPlan ? repaymentTotals(repaymentPlan) : null;
+  const priorDebt = priorTotals ? priorTotals.bskat + priorTotals.vat : 0;
   const estimSkat = Math.max(0, projRes * (skatPct / 100));
   const restskat = estimSkat - totalBskatBetalt;
 
@@ -179,11 +185,11 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
                       <td className="px-3 py-2 text-right tabular-nums font-medium">{fmt(netto)}</td>
                       <td className="px-3 py-2 text-center text-muted-foreground">{q.forfald}</td>
                       <td className="px-3 py-2 text-right">
-                        <input type="number" value={momsBetalt[qi] || ''} onChange={e => setMomsBetalt(prev => { const n = [...prev]; n[qi] = Number(e.target.value); return n; })}
+                        <AmountInput blankZero aria-label={`Betalt moms ${q.label}`} value={momsBetalt[qi]} onValue={v => setMomsBetalt(prev => { const n = [...prev]; n[qi] = v ?? 0; return n; })}
                           className="w-28 text-right border border-border rounded px-2 py-0.5 text-primary bg-secondary text-sm tabular-nums" placeholder="0" />
                       </td>
                       <td className={`px-3 py-2 text-right tabular-nums font-medium ${udest > 0 ? 'text-destructive' : udest < 0 ? 'text-[hsl(var(--budget-positive))]' : 'text-muted-foreground'}`}>
-                        {udest !== 0 ? fmt(udest) : '✓'}
+                        {Math.abs(udest) >= 0.5 ? fmt(udest) : '✓'}
                       </td>
                     </tr>
                   );
@@ -283,12 +289,12 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
                     <tr key={r.id} className="border-b border-border/30">
                       <td className="px-3 py-2 font-medium">Rate {r.id}</td>
                       <td className="px-3 py-2 text-right">
-                        <input type="number" value={r.belob || ''} onChange={e => updateBskat(i, 'belob', e.target.value)}
+                        <AmountInput blankZero aria-label={`Rate ${r.id} beløb`} value={Number(r.belob) || 0} onValue={v => updateBskat(i, 'belob', v ?? 0)}
                           className="w-28 text-right border border-border rounded px-2 py-0.5 text-primary bg-secondary tabular-nums" placeholder="0" />
                       </td>
                       <td className="px-3 py-2 text-center text-muted-foreground text-xs">{r.forfald}</td>
                       <td className="px-3 py-2 text-right">
-                        <input type="number" value={r.betalt || ''} onChange={e => updateBskat(i, 'betalt', e.target.value)}
+                        <AmountInput blankZero aria-label={`Rate ${r.id} betalt`} value={Number(r.betalt) || 0} onValue={v => updateBskat(i, 'betalt', v ?? 0)}
                           className="w-28 text-right border border-border rounded px-2 py-0.5 text-primary bg-secondary tabular-nums" placeholder="0" />
                       </td>
                       <td className="px-3 py-2 text-center">
@@ -396,7 +402,7 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
               return (
                 <p key={q.id} className="flex justify-between text-sm">
                   <span>Moms {q.label}:</span>
-                  <span className={`font-medium tabular-nums ${udest > 0 ? 'text-destructive' : 'text-[hsl(var(--budget-positive))]'}`}>{udest !== 0 ? fmt(udest) : '✓'}</span>
+                  <span className={`font-medium tabular-nums ${udest > 0 ? 'text-destructive' : 'text-[hsl(var(--budget-positive))]'}`}>{Math.abs(udest) >= 0.5 ? fmt(udest) : '✓'}</span>
                 </p>
               );
             })}
@@ -408,16 +414,22 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
               <span>Gældsstyrelsen:{year > 2026 && <span className="block text-xs text-muted-foreground">Rettes i afdragsplanen</span>}</span>
               {year > 2026
                 ? <span className="font-medium tabular-nums">{fmt(andenGeld)}</span>
-                : <input type="number" aria-label="Gældsstyrelsen" value={andenGeld || ''} onChange={e => setAndenGeld(Number(e.target.value))}
+                : <AmountInput blankZero aria-label="Gældsstyrelsen" value={andenGeld} onValue={v => setAndenGeld(v ?? 0)}
                     className="w-28 text-right border border-border rounded px-2 py-0.5 text-primary bg-secondary text-xs tabular-nums" placeholder="0" />}
             </p>
+            {priorDebt > 0 && (
+              <p className="flex justify-between text-sm">
+                <span>B-skat og moms fra {year - 1}:<span className="block text-xs text-muted-foreground">Rettes i afdragsplanen</span></span>
+                <span className="font-medium tabular-nums">{fmt(priorDebt)}</span>
+              </p>
+            )}
             <div className="border-t pt-2 mt-2">
               <p className="flex justify-between text-sm font-bold">
                 <span>Samlet udestående:</span>
                 <span className="tabular-nums">
                   {fmt(
                     quarters.reduce((s, q, i) => s + Math.max(0, combinedSalgsMoms(q.months) - combinedKobsMoms(q.months) - Number(momsBetalt[i] || 0)), 0) +
-                    Math.max(0, totalBskatSkyldigt - totalBskatBetalt) + Number(andenGeld || 0)
+                    Math.max(0, totalBskatSkyldigt - totalBskatBetalt) + Number(andenGeld || 0) + priorDebt
                   )} kr
                 </span>
               </p>
@@ -439,12 +451,11 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
               <div className="space-y-1">
                 <div className="flex items-center justify-between gap-3">
                   <label htmlFor="primo-override" className="text-sm text-muted-foreground">Primo saldo driftskonto (1/1/{year}):</label>
-                  <input id="primo-override" type="number" inputMode="decimal" key={`${year}:${primoOverride ?? 'auto'}`}
-                    defaultValue={primoOverride ?? ''}
-                    placeholder={computedPrimo != null ? String(Math.round(computedPrimo)) : '0'}
+                  <input id="primo-override" type="text" inputMode="decimal" key={`${year}:${primoOverride ?? 'auto'}`}
+                    defaultValue={primoOverride != null ? formatDkAmount(primoOverride) : ''}
+                    placeholder={computedPrimo != null ? formatDkAmount(Math.round(computedPrimo)) : '0'}
                     onBlur={e => {
-                      const raw = e.target.value.trim();
-                      const next = raw === '' || !Number.isFinite(Number(raw)) ? null : Number(raw);
+                      const next = parseDkAmount(e.target.value);
                       if (next !== primoOverride) onPrimoOverrideChange?.(next);
                     }}
                     onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
@@ -461,8 +472,8 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
             ) : (
             <div className="flex items-center justify-between gap-3">
               <label className="text-sm text-muted-foreground">Primo saldo driftskonto (1/1):</label>
-              <input type="number" value={liquidityConfig.primoSaldo || ''}
-                onChange={e => setLiquidityConfig({ ...liquidityConfig, primoSaldo: Number(e.target.value) })}
+              <AmountInput blankZero aria-label="Primo saldo driftskonto" value={liquidityConfig.primoSaldo}
+                onValue={v => setLiquidityConfig({ ...liquidityConfig, primoSaldo: v ?? 0 })}
                 className="w-32 text-right border border-border rounded px-2 py-1 text-primary bg-secondary text-xs tabular-nums" placeholder="0" />
             </div>
             )}

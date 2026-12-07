@@ -1,3 +1,4 @@
+import AmountInput from './AmountInput';
 import { useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -119,17 +120,16 @@ export default function BudgetGuideSalariesStep({ year, salaries, plRows, allTxn
                         <Input type="number" aria-label="Procent af omsætning" className="h-7 w-16 text-right text-xs tabular-nums"
                           value={s.pct ?? 0} onChange={e => onUpdate({ ...s, pct: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })} />
                         <span className="text-muted-foreground">% over</span>
-                        <Input type="number" aria-label="Bundgrænse pr. måned" className="h-7 w-24 text-right text-xs tabular-nums"
-                          value={s.threshold ?? 0} onChange={e => onUpdate({ ...s, threshold: Math.max(0, Number(e.target.value) || 0) })} />
+                        <AmountInput styled aria-label="Bundgrænse pr. måned" className="h-7 w-24 text-right text-xs tabular-nums"
+                          value={s.threshold ?? 0} onValue={v => onUpdate({ ...s, threshold: Math.max(0, v ?? 0) })} />
                         <span className="text-muted-foreground">kr./md.</span>
                       </div>
                     ) : (
-                      <Input
-                        type="number"
+                      <AmountInput styled
                         aria-label={type === 'netto' ? 'Månedsløn netto' : 'Månedsløn brutto'}
                         className="h-7 w-28 ml-auto text-right text-xs tabular-nums"
                         value={s.monthly_amount}
-                        onChange={e => onUpdate({ ...s, monthly_amount: Math.max(0, Number(e.target.value) || 0) })}
+                        onValue={v => onUpdate({ ...s, monthly_amount: Math.max(0, v ?? 0) })}
                       />
                     )}
                   </td>

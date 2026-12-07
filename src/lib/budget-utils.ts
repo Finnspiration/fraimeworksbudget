@@ -293,7 +293,9 @@ export const MOMS_BALANCE_ACCOUNTS = new Set([6902, 6903, 6906, 6907, 6917]);
  */
 export function computeEconomicMomsSkyldig(
   txns: { dato: string; konto: number; belob: number; source?: string | null }[],
-  year: number = YEAR
+  year: number = YEAR,
+  /** Only months before this index count, so budgeted VAT for later months is not added on top. */
+  monthsBefore: number = 12
 ): number | null {
   let found = false;
   let sum = 0;
@@ -301,7 +303,7 @@ export function computeEconomicMomsSkyldig(
     if (!isEconomicSource(tx.source) || !MOMS_BALANCE_ACCOUNTS.has(tx.konto)) continue;
     if (!tx.dato) continue;
     const d = new Date(tx.dato);
-    if (isNaN(d.getTime()) || d.getFullYear() !== year) continue;
+    if (isNaN(d.getTime()) || d.getFullYear() !== year || d.getMonth() >= monthsBefore) continue;
     sum += Number(tx.belob);
     found = true;
   }
@@ -357,6 +359,9 @@ export function computeLiquiditySection(params: {
   // Moms betalt — realized: transactions on momsAfregningKonti, with fallback to
   // momsBetalt-array (Q1→jul, Q2→okt). Fallback is only used in months without transactions
   // on momsAfregningKonti, to avoid double-counting the same payment.
+  // e-conomic books a payment as a debit (positive) on the liability account; the settlement
+  // posting that moves the owed amount onto it is a credit and is not a payment.
+  const paidAmount = (tx: { belob: number; source?: string }) => isEconomicSource(tx.source) ? Math.max(0, Number(tx.belob)) : Math.abs(Number(tx.belob));
   const momsBetaltReal = new Array(12).fill(0);
   const momsHasTx = new Array(12).fill(false);
   const momsSet = new Set(config.momsAfregningKonti || []);
@@ -366,7 +371,9 @@ export function computeLiquiditySection(params: {
       const d = new Date(tx.dato);
       if (isNaN(d.getTime()) || d.getFullYear() !== year) return;
       const m = d.getMonth();
-      momsBetaltReal[m] += Math.abs(Number(tx.belob));
+      const val = paidAmount(tx);
+      if (!val) return;
+      momsBetaltReal[m] += val;
       momsHasTx[m] = true;
     });
   }
@@ -401,7 +408,8 @@ export function computeLiquiditySection(params: {
       const d = new Date(tx.dato);
       if (isNaN(d.getTime()) || d.getFullYear() !== year) return;
       const m = d.getMonth();
-      const val = Math.abs(Number(tx.belob));
+      const val = paidAmount(tx);
+      if (!val) return;
       bskatReal[m] += val;
       bskatTxByMonth[m].push(val);
     });

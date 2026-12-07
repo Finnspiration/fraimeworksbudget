@@ -1,7 +1,9 @@
+import { computeDebtOverview } from '@/lib/debt-overview';
+import { OWNER_DRAW_KONTI } from '@/lib/budget-comparison';
 import { useMemo } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, LineChart, Line, ReferenceLine } from 'recharts';
 import { MONTHS, type PLRow, type BskatRate } from '@/data/budget-constants';
-import { fmt, sumArr, getTxnAmounts, resolveEffectiveMoms, getRevenueAccounts, computeRealMomsPerMonth, computeEconomicMomsSkyldig, type PLValues } from '@/lib/budget-utils';
+import { fmt, sumArr, getTxnAmounts, getRevenueAccounts, type PLValues } from '@/lib/budget-utils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
@@ -29,6 +31,9 @@ interface Props {
   isDraft?: boolean;
   onOpenGuide?: () => void;
   originalPL?: Record<string|number,PLValues>; revisedPL?: Record<string|number,PLValues>;
+  ownerDrawKonti?: readonly number[];
+  /** B-skat and VAT carried from the previous year in the repayment plan. */
+  priorDebt?: number;
 }
 
 function KpiCard({ label, value, sub, positive, icon }: { label: string; value: string; sub?: string; positive?: boolean; icon: React.ReactNode }) {
@@ -43,7 +48,7 @@ function KpiCard({ label, value, sub, positive, icon }: { label: string; value: 
   );
 }
 
-export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = [], budgetMode, setBudgetMode, momsBetalt, bskat, andenGeld, skatPct, virksomhedstype, year, hasBudget, isDraft, onOpenGuide, originalPL, revisedPL }: Props) {
+export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = [], budgetMode, setBudgetMode, momsBetalt, bskat, andenGeld, skatPct, virksomhedstype, year, hasBudget, isDraft, onOpenGuide, originalPL, revisedPL, ownerDrawKonti = OWNER_DRAW_KONTI, priorDebt = 0 }: Props) {
   const { data: revenueTxns = [] } = useRevenueTransactions(activePL);
   const yearPipelineJobs = useMemo(
     () => pipelineJobs.filter(j => j.expected_payment_date && new Date(j.expected_payment_date).getFullYear() === year),
@@ -148,82 +153,8 @@ export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = 
   const maxCustomer = topCustomers[0]?.amount || 1;
 
   // ─── Debt overview ───
-  // Identify U25/I25 accounts for budgeted VAT
-  const u25Accounts = useMemo(() => {
-    const set = new Set<number>();
-    for (const r of activePL) {
-      if ((r.t === 'acct' || r.t === 'bal') && r.nr != null &&
-          resolveEffectiveMoms(null, r.nr, activePL) === 'U25') set.add(r.nr);
-    }
-    return set;
-  }, [activePL]);
-
-  const i25Accounts = useMemo(() => {
-    const set = new Set<number>();
-    for (const r of activePL) {
-      if ((r.t === 'acct' || r.t === 'bal') && r.nr != null &&
-          resolveEffectiveMoms(null, r.nr, activePL) === 'I25') set.add(r.nr);
-    }
-    return set;
-  }, [activePL]);
-
-  const debtData = useMemo(() => {
-    let totalMomsOwed = 0;
-    const ecoMomsSkyldig = computeEconomicMomsSkyldig(txns, year);
-    const realMoms = computeRealMomsPerMonth(txns, activePL, year);
-    const qDefs = [
-      { months: [0, 1, 2] },
-      { months: [3, 4, 5] },
-      { months: [6, 7, 8] },
-      { months: [9, 10, 11] },
-    ];
-    if (ecoMomsSkyldig !== null) {
-      totalMomsOwed = ecoMomsSkyldig;
-      for (let mi = nReal; mi < 12; mi++) {
-        for (const nr of u25Accounts) {
-          const v = pl[nr] as PLValues | undefined;
-          if (v) totalMomsOwed += Math.abs(v.b[mi]) * 0.25;
-        }
-        for (const nr of i25Accounts) {
-          const v = pl[nr] as PLValues | undefined;
-          if (v) totalMomsOwed -= Math.abs(v.b[mi]) * 0.25;
-        }
-      }
-    } else {
-      qDefs.forEach((q, qi) => {
-        const salgsmoms = q.months.reduce((s, mi) => s + realMoms.salgs[mi], 0);
-        const kobsmoms = q.months.reduce((s, mi) => s + realMoms.kob[mi], 0);
-      let budSalg = 0, budKob = 0;
-      for (const mi of q.months) {
-        if (mi < nReal) continue;
-        for (const nr of u25Accounts) {
-          const v = pl[nr] as PLValues | undefined;
-          if (v) budSalg += Math.abs(v.b[mi]) * 0.25;
-        }
-        for (const nr of i25Accounts) {
-          const v = pl[nr] as PLValues | undefined;
-          if (v) budKob += Math.abs(v.b[mi]) * 0.25;
-        }
-      }
-
-      const netto = salgsmoms - kobsmoms + budSalg - budKob;
-      const betalt = momsBetalt[qi] || 0;
-      totalMomsOwed += netto - betalt;
-    });
-    }
-
-    // Skat — ingen skat på tab
-    const totalBskatBetalt = bskat.reduce((s, r) => s + r.betalt, 0);
-    const estimatedTax = Math.max(0, projYear) * skatPct / 100;
-    const skatOwed = estimatedTax - totalBskatBetalt;
-
-    return {
-      moms: Math.round(totalMomsOwed),
-      skat: Math.round(skatOwed),
-      andenGeld: Math.round(andenGeld),
-      total: Math.round(totalMomsOwed + skatOwed + andenGeld),
-    };
-  }, [txns, momsBetalt, bskat, projYear, skatPct, andenGeld, nReal, pl, u25Accounts, i25Accounts, activePL]);
+  const debtData = useMemo(() => computeDebtOverview({ pl, plRows: activePL, txns, year, nReal, momsBetalt, bskat, skatPct, andenGeld, ownerDrawKonti, priorDebt }),
+    [pl, activePL, txns, year, nReal, momsBetalt, bskat, skatPct, andenGeld, ownerDrawKonti, priorDebt]);
 
   if (!hasBudget) {
     return (
@@ -380,6 +311,12 @@ export default function OverblikTab({ pl, nReal, txns, activePL, pipelineJobs = 
                 <span className="text-muted-foreground">Gældsstyrelsen</span>
                 <span className={`font-medium tabular-nums ${debtData.andenGeld > 0 ? 'text-destructive' : 'text-[hsl(var(--budget-positive))]'}`}>{fmt(debtData.andenGeld)} kr</span>
               </div>
+              {debtData.priorDebt > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">B-skat og moms fra {year - 1}</span>
+                  <span className="font-medium tabular-nums text-destructive">{fmt(debtData.priorDebt)} kr</span>
+                </div>
+              )}
               <div className="border-t pt-2 flex justify-between font-semibold">
                 <span>I alt</span>
                 <span className={`tabular-nums ${debtData.total > 0 ? 'text-destructive' : 'text-[hsl(var(--budget-positive))]'}`}>{fmt(debtData.total)} kr</span>

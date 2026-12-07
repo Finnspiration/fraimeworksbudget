@@ -1,3 +1,4 @@
+import { parseDkAmount } from '@/lib/dk-amount';
 import { useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -104,7 +105,7 @@ export default function PipelineTab({ activePL, year }: Props) {
     const payload = {
       customer_id: jobCustomerId,
       description: jobDesc,
-      amount: Number(jobAmount),
+      amount: parseDkAmount(jobAmount) ?? 0,
       probability: jobProb,
       expected_payment_date: jobDate,
       status: jobStatus,
@@ -277,7 +278,7 @@ export default function PipelineTab({ activePL, year }: Props) {
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label>Beløb (ekskl. moms)</Label>
-                <Input type="number" value={jobAmount} onChange={e => setJobAmount(e.target.value)} placeholder="0" />
+                <Input type="text" inputMode="decimal" value={jobAmount} onChange={e => setJobAmount(e.target.value)} placeholder="0" />
               </div>
               <div>
                 <Label>Forventet betalingsdato</Label>

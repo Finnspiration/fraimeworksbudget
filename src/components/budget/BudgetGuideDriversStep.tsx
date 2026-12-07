@@ -1,3 +1,4 @@
+import AmountInput from './AmountInput';
 import { useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -70,14 +71,11 @@ export default function BudgetGuideDriversStep({
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-center gap-3">
-            <Input
+            <AmountInput styled
               aria-label="Årets mål for omsætning"
-              type="number"
-              min="0"
-              step="10000"
               className="w-44 text-right tabular-nums bg-card"
               value={settings.revenueTarget}
-              onChange={e => onUpdateSettings({ revenueTarget: Math.max(0, Number(e.target.value) || 0) })}
+              onValue={v => onUpdateSettings({ revenueTarget: Math.max(0, v ?? 0) })}
             />
             <span className="text-sm text-muted-foreground">kr.</span>
             <Button variant="outline" size="sm" onClick={() => onUpdateSettings({ revenueTarget: 907500 })}>
@@ -175,14 +173,11 @@ export default function BudgetGuideDriversStep({
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-medium text-foreground">Pris pr. forløb (netto kr.)</label>
-                    <Input
+                    <AmountInput styled
                       aria-label={`${label} pris netto`}
-                      type="number"
-                      min="0"
-                      step="1000"
                       className="h-9 text-right tabular-nums"
                       value={driver.price}
-                      onChange={e => onUpdateDriver({ ...driver, price: Math.max(0, Number(e.target.value) || 0) })}
+                      onValue={v => onUpdateDriver({ ...driver, price: Math.max(0, v ?? 0) })}
                     />
                     {average && (
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs text-muted-foreground">

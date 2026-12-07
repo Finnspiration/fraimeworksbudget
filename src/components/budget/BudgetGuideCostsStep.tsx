@@ -1,3 +1,4 @@
+import AmountInput from './AmountInput';
 import { useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -165,11 +166,11 @@ export default function BudgetGuideCostsStep({
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums">
                     {rule.method === 'fast' || rule.method === 'abonnement' ? (
-                      <Input
-                        type="number"
+                      <AmountInput styled
+                        aria-label="Årsbeløb"
                         className="h-7 w-28 ml-auto text-right text-xs tabular-nums"
                         value={Math.round(annual)}
-                        onChange={e => handleAnnualFastChange(rule, Number(e.target.value) || 0)}
+                        onValue={v => handleAnnualFastChange(rule, v ?? 0)}
                       />
                     ) : rule.method === 'pct_omsaetning' ? (
                       <div className="flex items-center justify-end gap-1.5">

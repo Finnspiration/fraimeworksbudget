@@ -1,3 +1,4 @@
+import { formatDkAmount, parseDkAmount } from '@/lib/dk-amount';
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { MONTHS, MONTHS_FULL, type PLRow, type Transaction, type BskatRate, type LiquidityConfig } from '@/data/budget-constants';
 import { fmt, sumArr, getRevenueAccounts, computeLiquiditySection, type PLValues } from '@/lib/budget-utils';
@@ -26,6 +27,8 @@ interface Props {
   futureExpensesBudget?: Record<number, number[]>;
   momsBetalt?: number[];
   bskat?: BskatRate[];
+  /** The B-skat rates are an estimate because none are entered for the year yet. */
+  bskatEstimated?: boolean;
   andenGeld?: number;
   liquidityConfig?: LiquidityConfig;
   budgetMomsPayments?: number[]; projectedMomsPayments?: number[];
@@ -68,12 +71,13 @@ function EditableBudgetCell({ value, dimmed, onSave, isExpense }: { value: numbe
       <td className="px-0.5 py-0.5">
         <input
           ref={inputRef}
-          type="number"
+          type="text"
+          inputMode="decimal"
           value={draft}
           onChange={e => setDraft(e.target.value)}
-          onBlur={() => { handleSave(Number(draft) || 0); setEditing(false); }}
+          onBlur={() => { handleSave(parseDkAmount(draft) ?? 0); setEditing(false); }}
           onKeyDown={e => {
-            if (e.key === 'Enter') { handleSave(Number(draft) || 0); setEditing(false); }
+            if (e.key === 'Enter') { handleSave(parseDkAmount(draft) ?? 0); setEditing(false); }
             if (e.key === 'Escape') setEditing(false);
           }}
           className="w-full text-right text-xs tabular-nums border border-primary rounded px-1 py-0.5 bg-primary/5 text-primary outline-none"
@@ -89,7 +93,7 @@ function EditableBudgetCell({ value, dimmed, onSave, isExpense }: { value: numbe
   return (
     <td
       className={`px-2 py-1 text-right text-xs tabular-nums cursor-pointer hover:bg-primary/10 rounded transition-colors ${dimmed ? 'opacity-30' : ''} ${color}`}
-      onClick={() => { setDraft(String(Math.abs(value) || '')); setEditing(true); }}
+      onClick={() => { setDraft(value ? formatDkAmount(Math.abs(value)) : ''); setEditing(true); }}
       title={isExpense ? 'Udgiftskonto – indtast positivt tal, gemmes som negativt' : 'Indtægtskonto – klik for at redigere budget'}
     >
       {display}
@@ -112,7 +116,7 @@ function FixedBudgetCell({ budgetValue, futureValue, dimmed, isExpense, onSave }
   return <EditableBudgetCell value={budgetValue} dimmed={dimmed} isExpense={isExpense} onSave={onSave} />;
 }
 
-export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, budgetMode, setBudgetMode, activePL, txns = [], pipelineJobs = [], futureExpenses = [], futureExpensesBudget = {}, momsBetalt = [0,0,0,0], bskat = [], andenGeld = 0, liquidityConfig, year, hasBudget, isDraft, onOpenGuide, locked, originalPL, revisedPL, budgetMomsPayments, projectedMomsPayments, repaymentPlan }: Props) {
+export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, budgetMode, setBudgetMode, activePL, txns = [], pipelineJobs = [], futureExpenses = [], futureExpensesBudget = {}, momsBetalt = [0,0,0,0], bskat = [], andenGeld = 0, liquidityConfig, year, hasBudget, isDraft, onOpenGuide, locked, originalPL, revisedPL, budgetMomsPayments, projectedMomsPayments, repaymentPlan, bskatEstimated }: Props) {
   const isDynamic = budgetMode === 'dynamic';
 
   // Determine which accounts are revenue (positive convention) vs expense (negative convention)
@@ -307,7 +311,7 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
       nodes.push(
         <tr key={row.id} className={`hover:bg-secondary/30 border-b border-border/30 ${bgClass}`}>
           <td className="px-2 py-1 text-xs text-muted-foreground tabular-nums w-12 sticky left-0 z-20 bg-card" />
-          <td className="px-2 py-1 text-xs truncate max-w-[220px] sticky left-[48px] z-20 bg-card border-r border-border/30">{row.id === 'liq_moms_betalt' ? 'Betalt moms' : row.label}</td>
+          <td className="px-2 py-1 text-xs truncate max-w-[220px] sticky left-[48px] z-20 bg-card border-r border-border/30">{row.id === 'liq_moms_betalt' ? 'Betalt moms' : row.id === 'liq_bskat' && bskatEstimated ? `${row.label} (skøn)` : row.label}</td>
           {Array.from({ length: 12 }, (_, i) => {
             const vr = row.r[i], vb = row.b[i];
             return [

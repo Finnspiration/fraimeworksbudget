@@ -77,6 +77,17 @@ export function dueDatesForYear(rates: BskatRate[], year: number, currentYear = 
   return [...new Set(own.length ? own : valid.filter(d => Number(d.slice(-4)) === currentYear).map(d => `${d.slice(0,6)}${year}`))]
     .sort((a,b) => Number(a.slice(3,5))-Number(b.slice(3,5)) || Number(a.slice(0,2))-Number(b.slice(0,2)));
 }
+/** Year result plus non-deductible private draws: realised months first, budget for the rest. */
+export function projectedTaxBasis(pl: Record<string|number,{r:number[];b:number[]}|undefined>, nReal: number, drawKonti: readonly number[]) {
+  const at=(k:string|number,i:number)=>{ const v=pl[k]; return v ? (i<nReal ? v.r[i] : v.b[i]) : 0; };
+  return months().reduce((s,_,i)=>s+at('res',i)-drawKonti.reduce((d,k)=>d+at(k,i),0),0);
+}
+/** A future year with no B-skat entered yet uses the estimated tax on its due dates, so cash forecasts match the scenario cards. */
+export function ratesOrEstimate(rates: BskatRate[], year: number, estimate: number): {rates:BskatRate[]; estimated:boolean} {
+  const own=rates.filter(r=>Number((r.forfald || '').slice(-4))===year);
+  if(year<=2026 || estimate<=0 || own.some(r=>Number(r.belob)>0 || Number(r.betalt)>0)) return {rates:own,estimated:false};
+  return {rates:splitTax(estimate,dueDatesForYear(rates,year)),estimated:true};
+}
 export function splitTax(estimate: number, dates: string[]): BskatRate[] {
   if (!dates.length) return [];
   const total = Math.round(Math.max(0,estimate)*100);
@@ -202,10 +213,10 @@ export function computeScenarioFigures(input: {
 }
 
 /** Carry each prior year's existing hybrid liquidity calculation forward, never reuse 2026 primo for 2027. */
-export function openingForYear(input: { year:number; budgets:BudgetVersion[]; entries:Record<string,GuideEntry[]>; txns:Transaction[]; plRows:PLRow[]; config:LiquidityConfig; rates:BskatRate[]; momsBetalt:number[]; momsByYear?:Record<number,number[]>; andenGeldByYear?:Record<number,number>; repaymentPlans?:Record<number,RepaymentPlan>; openingOverrides?:Record<number,number>; nReal:number; andenGeld:number }) {
+export function openingForYear(input: { year:number; budgets:BudgetVersion[]; entries:Record<string,GuideEntry[]>; txns:Transaction[]; plRows:PLRow[]; config:LiquidityConfig; rates:BskatRate[]; momsBetalt:number[]; momsByYear?:Record<number,number[]>; andenGeldByYear?:Record<number,number>; repaymentPlans?:Record<number,RepaymentPlan>; openingOverrides?:Record<number,number>; nReal:number; andenGeld:number; currentYear?:number }) {
   let opening=input.config.primoSaldo, previousVat=months().slice(0,4);
   const manual=(y:number)=>{const v=input.openingOverrides?.[y]; return typeof v==='number' && Number.isFinite(v) ? v : null;};
-  const currentYear=new Date().getFullYear();
+  const currentYear=input.currentYear ?? new Date().getFullYear();
   for(let y=2026; y<input.year; y++) {
     const b=input.budgets.find(b=>b.year===y && b.is_active) ?? input.budgets.filter(b=>b.year===y && b.scenario==='forventet' && b.status==='kladde' && !b.is_reference).sort((a,b)=>b.version-a.version)[0];
     const entries=b ? input.entries[b.id] ?? [] : [];
@@ -222,6 +233,9 @@ export function openingForYear(input: { year:number; budgets:BudgetVersion[]; en
     const rows=computeLiquiditySection({pl,plRows:input.plRows,txns,momsBetalt:input.momsByYear ? (input.momsByYear[y] ?? [0,0,0,0]) : input.momsBetalt,bskat:input.rates,andenGeld:input.andenGeldByYear ? (input.andenGeldByYear[y] ?? 0) : input.andenGeld,config:{...input.config,primoSaldo:opening},nReal,year:y,repaymentPlan:input.repaymentPlans?.[y],
       ...(y>2026 ? {budgetMomsPayments:vatPayments(quarterBudget,previousVat),projectedMomsPayments:vatPayments(quarterProjected,previousVat)} : {})});
     opening=rows.find(r=>r.id==='liq_drift')?.proj?.[11] ?? opening;
+    // A payment the next year's repayment plan expects before New Year leaves the bank in December.
+    const nextPlan=activeRepaymentPlan(input.repaymentPlans?.[y+1],y+1);
+    if(nextPlan && nReal<12) opening-=nextPlan.expectedBskatPaymentBeforeYear;
     previousVat=quarterProjected;
   }
   const computed=opening;

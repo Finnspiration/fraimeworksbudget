@@ -1,7 +1,7 @@
+import AmountInput from './AmountInput';
 import { useEffect, useState } from 'react';
 import { Save, Equal, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -24,8 +24,8 @@ export default function RepaymentPlanSection({plan, onSave}: Props) {
   const columns = [['bskatMonths','B-skat'],['vatMonths','Moms'],['gaeldMonths','Gældsstyrelsen']] as const;
   const money = (key: 'bskatArrears'|'bskatQ4'|'vatQ3'|'vatQ4'|'expectedBskatPaymentBeforeYear'|'gaeld', label: string) =>
     <div className="space-y-1.5" key={key}><Label htmlFor={`repayment-${key}`} className="text-xs">{label}</Label>
-      <Input id={`repayment-${key}`} type="number" min="0" step="0.01" value={draft[key] ?? ''}
-        onChange={e => update(key, e.target.value === '' && key === 'bskatQ4' ? null : Number(e.target.value))}
+      <AmountInput styled id={`repayment-${key}`} value={draft[key] ?? null}
+        onValue={v => update(key, v == null && key === 'bskatQ4' ? null : v ?? 0)}
         className="h-9 tabular-nums" /></div>;
   const save = async () => {
     setBusy(true);
@@ -67,8 +67,8 @@ export default function RepaymentPlanSection({plan, onSave}: Props) {
           <tbody>{MONTHS_FULL.map((month,m)=>{
             const remaining=Math.round((totals.total-columns.reduce((s,[key])=>s+months[key].slice(0,m+1).reduce((a,v)=>a+v,0),0))*100)/100;
             return <tr key={month} className="border-b border-border/50"><th className="text-left font-normal py-2">{month}</th>
-              {columns.map(([key,name])=><td className="p-1.5" key={key}><Input aria-label={`${name} afdrag ${month}`} type="number" min="0" step="0.01" value={months[key][m] || ''}
-                onChange={e=>setDraft(p=>({...p,[key]:(key==='gaeldMonths' ? gaeldMonthsOf(p) : p[key]).map((v,i)=>i===m?Number(e.target.value):v)}))} className="h-8 min-w-24 text-right tabular-nums" placeholder="0"/></td>)}
+              {columns.map(([key,name])=><td className="p-1.5" key={key}><AmountInput styled blankZero aria-label={`${name} afdrag ${month}`} value={months[key][m]}
+                onValue={n=>setDraft(p=>({...p,[key]:(key==='gaeldMonths' ? gaeldMonthsOf(p) : p[key]).map((v,i)=>i===m?(n ?? 0):v)}))} className="h-8 min-w-24 text-right tabular-nums" placeholder="0"/></td>)}
               <td className="px-2 text-right tabular-nums">{fmt(months.bskatMonths[m]+months.vatMonths[m]+months.gaeldMonths[m])}</td><td className="pl-2 text-right tabular-nums">{fmt(remaining)}</td></tr>;
           })}</tbody><tfoot><tr className="font-semibold border-t"><th className="text-left py-3">Planlagte afdrag</th><td className="text-right px-2">{fmt(totals.scheduledBskat)}</td><td className="text-right px-2">{fmt(totals.scheduledVat)}</td><td className="text-right px-2">{fmt(totals.scheduledGaeld)}</td><td className="text-right px-2">{fmt(totals.scheduled)}</td><td className="text-right pl-2">{fmt(totals.remaining)}</td></tr></tfoot>
         </table>

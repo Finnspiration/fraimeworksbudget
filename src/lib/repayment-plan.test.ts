@@ -78,9 +78,10 @@ describe('Afdrag i budget og driftskonto',()=>{
   });
   it('carries the configured 2027 debt payments into the 2028 opening balance',()=>{
     const prior={id:'budget2027',year:2027,is_active:true} as BudgetVersion;
-    const input={year:2028,budgets:[prior],entries:{budget2027:[]},txns:[] as Transaction[],plRows,config:{...INIT_LIQUIDITY_CONFIG,primoSaldo:200000},rates:[],momsBetalt:[],nReal:0,andenGeld:0};
+    const input={year:2028,budgets:[prior],entries:{budget2027:[]},txns:[] as Transaction[],plRows,config:{...INIT_LIQUIDITY_CONFIG,primoSaldo:200000},rates:[],momsBetalt:[],nReal:0,andenGeld:0,currentYear:2026};
     const before=openingForYear(input),after=openingForYear({...input,repaymentPlans:{2027:plan}});
-    expect(after.opening-before.opening).toBeCloseTo(-162000,2);
+    // 162.000 kr. in 2027 instalments plus the 20.000 kr. B-skat payment expected before New Year 2026.
+    expect(after.opening-before.opening).toBeCloseTo(-182000,2);
   });
 });
 describe('Gældsstyrelsen in the repayment plan', () => {

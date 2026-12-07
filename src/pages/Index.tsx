@@ -2,7 +2,9 @@ import { useState, useMemo } from 'react';
 import logo from '@/assets/logo.png';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { useDbState } from '@/hooks/use-db-state';
-import { computeVersionedPL, type BudgetVersion } from '@/lib/budget-comparison';
+import { computeVersionedPL, projectedTaxBasis, ratesOrEstimate, type BudgetVersion } from '@/lib/budget-comparison';
+import { repaymentTotals } from '@/lib/repayment-plan';
+import { MONTHS_FULL } from '@/data/budget-constants';
 import { computePL, getRevenueAccounts } from '@/lib/budget-utils';
 import { useScenarioBudgets } from '@/hooks/use-scenario-budgets';
 import { useOwnerDrawKonti } from '@/hooks/use-owner-draw-konti';
@@ -97,6 +99,29 @@ export default function Index() {
     return state.usesVersionedBudget ? computeVersionedPL(state.realized, mergedBudget, state.activePL) : computePL(state.realized, mergedBudget, state.activePL);
   }, [state.realized, mergedBudget, state.activePL, state.usesVersionedBudget]);
 
+  // Debt carried in the repayment plan (B-skat and VAT); Gældsstyrelsen is shown on its own line.
+  const priorDebt = useMemo(() => {
+    if (state.selectedYear <= 2026) return 0;
+    const t = repaymentTotals(state.repaymentPlan);
+    return t.bskat + t.vat;
+  }, [state.selectedYear, state.repaymentPlan]);
+  // A future year without entered B-skat uses the estimate in the cash forecast, like the scenario cards.
+  const liqRates = useMemo(() => {
+    if (state.selectedYear <= 2026) return { rates: state.bskat, estimated: false };
+    const estimate = Math.max(0, projectedTaxBasis(mergedPL, state.nReal, ownerDrawKonti)) * state.skatPct / 100;
+    return ratesOrEstimate(state.allBskat, state.selectedYear, estimate);
+  }, [state.selectedYear, state.bskat, state.allBskat, mergedPL, state.nReal, ownerDrawKonti, state.skatPct]);
+  // Months that have postings but still count as budget because "realiserede måneder" is lower.
+  const lastPostedMonth = useMemo(() => state.yearTxns.reduce((max, t) => {
+    const d = new Date(t.dato);
+    return isNaN(d.getTime()) || d.getFullYear() !== state.selectedYear ? max : Math.max(max, d.getMonth() + 1);
+  }, 0), [state.yearTxns, state.selectedYear]);
+  const realizedNotice = lastPostedMonth > state.nReal ? (
+    <div role="status" className="mb-4 rounded-lg border border-primary/20 bg-primary/5 px-4 py-3 text-sm text-primary">
+      FraimeWorks: Der er posteringer til og med {MONTHS_FULL[lastPostedMonth - 1].toLowerCase()}, men kun {state.nReal} måneder regnes som realiserede. Senere måneder vises som budget, indtil I hæver antallet af realiserede måneder i resultatopgørelsen.
+    </div>
+  ) : null;
+
   if (state.isLoading) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
@@ -156,14 +181,15 @@ export default function Index() {
             <OverblikTab pl={mergedPL} nReal={state.nReal} txns={state.yearTxns} activePL={state.activePL} pipelineJobs={pipelineJobs}
               budgetMode={state.budgetMode} setBudgetMode={state.setBudgetMode}
               momsBetalt={state.momsBetalt} bskat={state.bskat}
-              andenGeld={state.andenGeld} skatPct={state.skatPct}
+              andenGeld={state.andenGeld} skatPct={state.skatPct} ownerDrawKonti={ownerDrawKonti} priorDebt={priorDebt}
               virksomhedstype={state.virksomhedstype}
               originalPL={state.originalPL} revisedPL={state.revisedPL} year={state.selectedYear} hasBudget={state.hasBudget} isDraft={state.isDraftBudget} onOpenGuide={() => setTab('guide')} />
           </TabsContent>
           <TabsContent value="resultat">
+            {realizedNotice}
             <ResultatTab pl={mergedPL} nReal={state.nReal} setNReal={state.setNReal} budget={mergedBudget} setBudget={state.setBudget} budgetMode={state.budgetMode} setBudgetMode={state.setBudgetMode} activePL={state.activePL}
               txns={state.yearTxns} pipelineJobs={pipelineJobs} futureExpenses={activeExpenses} futureExpensesBudget={state.usesVersionedBudget ? {} : futureExpensesBudget} locked={state.activeBudgetRow?.status !== 'kladde' || state.activeBudgetRow?.frozen || state.activeBudgetRow?.is_reference}
-              momsBetalt={state.momsBetalt} bskat={state.bskat} andenGeld={state.andenGeld} liquidityConfig={state.yearLiquidityConfig} budgetMomsPayments={state.budgetMomsPayments} projectedMomsPayments={state.projectedMomsPayments} repaymentPlan={state.repaymentPlan}
+              momsBetalt={state.momsBetalt} bskat={liqRates.rates} bskatEstimated={liqRates.estimated} andenGeld={state.andenGeld} liquidityConfig={state.yearLiquidityConfig} budgetMomsPayments={state.budgetMomsPayments} projectedMomsPayments={state.projectedMomsPayments} repaymentPlan={state.repaymentPlan}
               originalPL={state.originalPL} revisedPL={state.revisedPL} year={state.selectedYear} hasBudget={state.hasBudget} isDraft={state.isDraftBudget} onOpenGuide={() => setTab('guide')} />
           </TabsContent>
           <TabsContent value="guide">
@@ -183,6 +209,7 @@ export default function Index() {
             <PipelineTab activePL={state.activePL} year={state.selectedYear} />
           </TabsContent>
           <TabsContent value="skat">
+            {realizedNotice}
             <SkatTab pl={mergedPL} txns={state.yearTxns} nReal={state.nReal} activePL={state.activePL} ownerDrawKonti={ownerDrawKonti}
               momsBetalt={state.momsBetalt} setMomsBetalt={state.setMomsBetalt}
               bskat={state.bskat} setBskat={state.setBskat}

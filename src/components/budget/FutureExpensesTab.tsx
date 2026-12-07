@@ -1,3 +1,4 @@
+import AmountInput from './AmountInput';
 import { useState, useMemo } from 'react';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -470,7 +471,7 @@ export default function FutureExpensesTab({ activePL, txns, matchAgainstTransact
             </div>
             <div>
               <label className="text-[10px] text-muted-foreground">Beløb</label>
-              <Input type="number" className="h-8 text-xs text-right" value={newRow.belob || ''} onChange={e => setNewRow(p => ({ ...p, belob: Number(e.target.value) }))} />
+              <AmountInput styled blankZero aria-label="Beløb" className="h-8 text-xs text-right" value={newRow.belob} onValue={v => setNewRow(p => ({ ...p, belob: v ?? 0 }))} />
             </div>
             <div className="min-w-0">
               <label className="text-[10px] text-muted-foreground">Konto</label>
@@ -541,7 +542,7 @@ export default function FutureExpensesTab({ activePL, txns, matchAgainstTransact
                             : exp.tekst}
                         </td>
                         <td className="py-1.5 pr-2 text-right tabular-nums">
-                          {isEditing ? <Input type="number" className="h-7 text-xs text-right w-24" value={editRow.belob ?? ''} onChange={e => setEditRow(p => ({ ...p, belob: Number(e.target.value) }))} />
+                          {isEditing ? <AmountInput styled aria-label="Beløb" className="h-7 text-xs text-right w-24" value={editRow.belob ?? null} onValue={v => setEditRow(p => ({ ...p, belob: v ?? 0 }))} />
                             : fmtDec(exp.belob)}
                         </td>
                         <td className="py-1.5 pr-2" style={!kontoValid ? { color: 'hsl(var(--destructive))' } : {}}>

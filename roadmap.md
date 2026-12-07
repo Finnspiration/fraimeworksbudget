@@ -48,3 +48,13 @@
 # Manuel primosaldo
 
 - [x] Manuel primosaldo for driftskontoen pr. år efter 2026 under Skat & Moms, med nulstilling til beregnet saldo; testet og afprøvet i appen.
+
+# Gennemgang af tallene (dec. 2026)
+
+- [x] Beløbsfelter læser dansk talformat ("57.629" = 57.629 kr.); moms Q1 2027 og moms Q4 2026 i afdragsplanen rettet.
+- [x] Betalt moms/B-skat realiseret tæller kun betalinger, ikke modposteringer; konto 6138 er ikke længere B-skat-konto.
+- [x] Overblik: skyldig moms uden overlap mellem bogført saldo og budget; skat med samme grundlag som Skat & Moms.
+- [x] 2027: anslået B-skat i driftskontoen når rater er 0; rater sep./nov. 2027; gæld fra afdragsplanen i samlet udestående.
+- [x] 20.000 kr. forventet B-skatbetaling trækkes fra beregnet primo 2027; besked når bogførte måneder regnes som budget.
+- [x] 140 tests og gennemgang i appen for 2026 og 2027; ingen budgetlinjer ændret.
+- Afklaret: primo saldo 2027 = 0 kr. er med vilje; Gældsstyrelsen 15.000 kr. (2026) og 64.802,99 kr. (2027) er forskellige beløb; Fuzzy Front End tæller allerede 0 kr. (findes ikke længere i tilbuds-appen).
