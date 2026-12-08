@@ -14,3 +14,4 @@
 - Overblik debt comes from `computeDebtOverview`: booked VAT balance for months before nReal plus `computeBudgetMomsPerMonth` after, and tax from `projectedTaxBasis`, so a month is never counted from two sources and Overblik matches Skat & Moms.
 - A year after 2026 with no B-skat entered feeds `ratesOrEstimate` rates into Resultat's liquidity, so its bank forecast includes estimated tax like the scenario cards.
 - `openingForYear` subtracts the next year's active plan `expectedBskatPaymentBeforeYear` when December of the prior year is not realised.
+- The cash bridge (`computeCashBridge`) reads only the `parts` that `computeLiquiditySection` attaches to `liq_drift`, so the bridge always sums to the displayed closing balance and never re-derives cash flows.

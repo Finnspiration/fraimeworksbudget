@@ -58,3 +58,7 @@
 - [x] 20.000 kr. forventet B-skatbetaling trækkes fra beregnet primo 2027; besked når bogførte måneder regnes som budget.
 - [x] 140 tests og gennemgang i appen for 2026 og 2027; ingen budgetlinjer ændret.
 - Afklaret: primo saldo 2027 = 0 kr. er med vilje; Gældsstyrelsen 15.000 kr. (2026) og 64.802,99 kr. (2027) er forskellige beløb; Fuzzy Front End tæller allerede 0 kr. (findes ikke længere i tilbuds-appen).
+
+# Kassen i året (dec. 2026)
+
+- [x] Kasseoversigt på scenariekortene (trin 7) og øverst i Resultatopgørelse: driftsresultat, afdrag på gammel gæld, B-skat og moms frem til saldo 31/12, med advarsel når kontoen går i minus (ingen kassekredit). 145 tests og kontrol i appen på 390 og 1440 px.

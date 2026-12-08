@@ -2,6 +2,7 @@ import type { BskatRate, LiquidityConfig, PLRow, Transaction } from '@/data/budg
 import { computePL, computeRealized, computeLiquiditySection, computeBudgetMomsPerMonth, computeRealMomsPerMonth, getRevenueAccounts, sumArr } from '@/lib/budget-utils';
 import { computeRevenuePlan, computeGuideEntries, computeSalaryMonths, salaryType, DEFAULT_BUDGET_SETTINGS, type BudgetScenario, type BudgetGuideSettings, type GuideEntry, type CostRule, type SalaryRule, type BudgetDriver, type KnownJob } from './budget-guide';
 import { activeRepaymentPlan, repaymentTotals, type RepaymentPlan } from './repayment-plan';
+import { computeCashBridge } from './cash-bridge';
 
 export interface RuleSnapshot { costRules: CostRule[]; salaries: SalaryRule[]; drivers: BudgetDriver[]; knownJobs: KnownJob[] }
 export interface Approval { user_id: string; at: string }
@@ -199,8 +200,10 @@ export function computeScenarioFigures(input: {
   const vat=computeBudgetMomsPerMonth(pl,plRows);
   const netVat=vat.salgs.map((v,m)=>v-vat.kob[m]);
   const settlements=[sumArr(netVat,0,2),sumArr(netVat,3,5),sumArr(netVat,6,8),sumArr(netVat,9,11)];
-  const bank=computeLiquiditySection({pl,plRows,txns:[],momsBetalt:settlements,bskat:proposedRates,andenGeld:0,
-    config:{primoSaldo:context.opening,driftskontoKonti:[],momsAfregningKonti:[],bskatKonti:[],andenGeldKonti:[]},budgetMomsPayments:vatPayments(settlements,context.previousVat),repaymentPlan:context.repaymentPlan,nReal:0,year}).find(r=>r.id==='liq_drift')?.b ?? months();
+  const liq=computeLiquiditySection({pl,plRows,txns:[],momsBetalt:settlements,bskat:proposedRates,andenGeld:0,
+    config:{primoSaldo:context.opening,driftskontoKonti:[],momsAfregningKonti:[],bskatKonti:[],andenGeldKonti:[]},budgetMomsPayments:vatPayments(settlements,context.previousVat),repaymentPlan:context.repaymentPlan,nReal:0,year}).find(r=>r.id==='liq_drift');
+  const bank=liq?.b ?? months();
+  const cash=computeCashBridge(liq,context.opening);
 
   const lowest=Math.min(...bank), lowestMonth=bank.indexOf(lowest);
   const weights=settings.seasonWeights.map(w=>Math.max(0,w));
@@ -209,7 +212,7 @@ export function computeScenarioFigures(input: {
   const starts=weights.map(w=>count*(weightSum ? w/weightSum : 1/12));
   const repayment = activeRepaymentPlan(context.repaymentPlan, year);
   const priorDebt = repayment ? repaymentTotals(repayment) : null;
-  return { priorDebt,taxBasis,people,entries,revenue,costs,salaries,honorar,known,fresh,result,tax,afterTax:sumArr(result)-tax,proposedRates,breakEven,above,bank,lowest,lowestMonth,starts,settlements,belowBuffer:bank.map((v,m)=>v<context.bufferKr ? m : -1).filter(m=>m>=0) };
+  return { cash,priorDebt,taxBasis,people,entries,revenue,costs,salaries,honorar,known,fresh,result,tax,afterTax:sumArr(result)-tax,proposedRates,breakEven,above,bank,lowest,lowestMonth,starts,settlements,belowBuffer:bank.map((v,m)=>v<context.bufferKr ? m : -1).filter(m=>m>=0) };
 }
 
 /** Carry each prior year's existing hybrid liquidity calculation forward, never reuse 2026 primo for 2027. */

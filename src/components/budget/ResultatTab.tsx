@@ -10,6 +10,8 @@ import { CellWithTooltip } from '@/components/budget/CellWithTooltip';
 import type { FutureExpense } from '@/hooks/use-future-expenses';
 import CommentButton from '@/components/CommentButton';
 import BudgetRevisionFollowUp from './BudgetRevisionFollowUp';
+import CashBridgeBox from './CashBridgeBox';
+import { computeCashBridge } from '@/lib/cash-bridge';
 import type { RepaymentPlan } from '@/lib/repayment-plan';
 
 interface Props {
@@ -280,6 +282,7 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
     });
   }, [pl, activePL, txns, momsBetalt, bskat, andenGeld, liquidityConfig, nReal, year, budgetMomsPayments, projectedMomsPayments, repaymentPlan]);
 
+  const cashBridge = useMemo(() => computeCashBridge(liquidityRows.find(r => r.id === 'liq_drift'), Number(liquidityConfig?.primoSaldo || 0), nReal), [liquidityRows, liquidityConfig, nReal]);
   const liqCollapsed = collapsedSecs['__liq__'];
   const liqSection = useMemo(() => {
     if (liquidityRows.length === 0) return null;
@@ -354,6 +357,7 @@ export default function ResultatTab({ pl, nReal, setNReal, budget, setBudget, bu
           <span className="text-muted-foreground">Viser udkastet &ldquo;Forventet&rdquo; for {year}. Manuelle rettelser i celler bevares ved genberegning.</span>
         </div>
       )}
+      {cashBridge && <CashBridgeBox bridge={cashBridge} year={year} nReal={nReal} className="rounded-lg border bg-card p-4 max-w-xl"/>}
       <div className="flex flex-wrap items-center justify-between gap-4">
 
         <div className="flex items-center gap-2">

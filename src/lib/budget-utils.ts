@@ -322,9 +322,14 @@ export interface LiquidityRow {
   /** Hybrid projected series (only set for saldo rows like liq_drift):
    *  realized cashflows for i < nReal, budget cashflows for i >= nReal, accumulated. */
   proj?: number[];
+  /** Monthly cash movements behind `proj` (only on liq_drift); together they sum to proj[11] - primo. */
+  parts?: CashParts;
   /** true = high value is bad (debt/outflow); false = balance/asset */
   invertColor?: boolean;
 }
+
+/** Bank movement per month split by cause. Months before nReal sit in `realized`; the rest in the forecast parts. */
+export interface CashParts { realized: number[]; result: number[]; vat: number[]; tax: number[]; debt: number[] }
 
 export function computeLiquiditySection(params: {
   pl: Record<string | number, PLValues>;
@@ -471,6 +476,8 @@ export function computeLiquiditySection(params: {
   const driftR = new Array(12).fill(0);
   const driftB = new Array(12).fill(0);
   const driftProj = new Array(12).fill(0);
+  const zeros = () => new Array<number>(12).fill(0);
+  const parts: CashParts = { realized: zeros(), result: zeros(), vat: zeros(), tax: zeros(), debt: zeros() };
   let accR = Number(config.primoSaldo || 0);
   let accB = Number(config.primoSaldo || 0);
   let accP = Number(config.primoSaldo || 0);
@@ -485,6 +492,14 @@ export function computeLiquiditySection(params: {
     accB += cfB;
     const cfP = params.projectedMomsPayments ? cfB + momsBetaltBudget[i] - ((repayment && (i === 0 || i === 3)) ? 0 : (params.projectedMomsPayments[i] || 0)) : cfB;
     accP += i < nReal ? cfR : cfP;
+    if (i < nReal) parts.realized[i] = cfR;
+    else {
+      parts.result[i] = resRow?.b[i] || 0;
+      parts.tax[i] = -bskatBudget[i];
+      parts.debt[i] = -(andenGeldBudget[i] + priorBskat[i] + priorVat[i] + priorGaeld[i]);
+      // VAT collected minus VAT paid: the remainder of the forecast movement, so the parts always add up.
+      parts.vat[i] = cfP - parts.result[i] - parts.tax[i] - parts.debt[i];
+    }
     driftR[i] = accR;
     driftB[i] = accB;
     driftProj[i] = accP;
@@ -502,6 +517,6 @@ export function computeLiquiditySection(params: {
       {id:'liq_prior_vat', label:`Afdrag moms fra ${repayment.sourceYear} (plan)`, r:Array<number>(12).fill(0), b:priorVat, invertColor:true},
       {id:'liq_prior_gaeld', label:'Afdrag Gældsstyrelsen (plan)', r:Array<number>(12).fill(0), b:priorGaeld, invertColor:true},
     ] : []),
-    { id: 'liq_drift', label: 'Driftskonto (saldo ultimo)', r: driftR, b: driftB, proj: driftProj, invertColor: false },
+    { id: 'liq_drift', label: 'Driftskonto (saldo ultimo)', r: driftR, b: driftB, proj: driftProj, parts, invertColor: false },
   ];
 }

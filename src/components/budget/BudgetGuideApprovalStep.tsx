@@ -8,6 +8,7 @@ import { MONTHS } from '@/data/budget-constants';
 import { fmt, sumArr } from '@/lib/budget-utils';
 import { BUSINESS_BREAK_EVEN, BUSINESS_THRESHOLD, SCENARIO_LABELS, type Approval } from '@/lib/budget-comparison';
 import type { BudgetScenario } from '@/lib/budget-guide';
+import CashBridgeBox from './CashBridgeBox';
 import type { useBudgetComparison } from '@/hooks/use-budget-comparison';
 
 type Props = { comparison:ReturnType<typeof useBudgetComparison>; year:number };
@@ -50,7 +51,8 @@ export default function BudgetGuideApprovalStep({comparison:c,year}:Props) {
           <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{label}</h3><Badge variant={b.is_active ? 'default':'secondary'}>{b.is_reference ? 'Reference' : b.status==='godkendt' ? 'Godkendt' : b.selected_for_approval ? 'Afventer godkendelse' : 'Kladde'} · v{b.version}</Badge></div>
           <dl className="space-y-2 text-sm">{metrics.map(([name,value])=><div key={name} className={`flex justify-between gap-3 ${name==='Resultat' || name==='Omsætning' ? 'border-t pt-2 font-semibold':''}`}><dt>{name}</dt><dd className={`tabular-nums whitespace-nowrap ${value<0 ? 'text-destructive':''}`}>{fmt(value)} kr.</dd></div>)}</dl>
           <p className="text-xs text-muted-foreground">Reelt break-even er den månedlige omsætning, hvor årets resultat efter B-skat er 0 kr.</p>
-          {f.priorDebt && <div className="border-t pt-3 text-xs space-y-1"><p className="font-medium">Afdrag på tidligere års gæld: {fmt(f.priorDebt.scheduled)} kr.</p><p className="text-muted-foreground">Medregnet i driftskontoen, ikke i resultatet eller årets skat.</p>{f.priorDebt.remaining>0 && <p className="text-destructive">{fmt(f.priorDebt.remaining)} kr. er endnu ikke fordelt på måneder.</p>}</div>}
+          {f.cash && <CashBridgeBox bridge={f.cash} year={year} className="border-t pt-3"/>}
+          {f.priorDebt && f.priorDebt.remaining>0 && <p className="text-xs text-destructive">{fmt(f.priorDebt.remaining)} kr. af gælden fra tidligere år er endnu ikke fordelt på måneder.</p>}
           <div className="text-xs space-y-2"><p>{f.above.length} {f.above.length===1 ? 'måned' : 'måneder'} over reelt break-even</p><p className={f.lowest<c.context.bufferKr ? 'text-destructive':''}>Laveste saldo: {fmt(f.lowest)} kr. · {MONTHS[f.lowestMonth]}</p><p className={f.belowBuffer.length ? 'text-destructive':''}>{f.belowBuffer.length} måneder under buffer</p></div>
           <details><summary className="cursor-pointer text-xs font-medium">B-skatforslag · {fmt(f.tax)} kr.</summary><ul className="mt-2 space-y-1 text-xs">{f.proposedRates.map(r=><li key={r.forfald} className="flex justify-between"><span>{r.forfald}</span><span>{fmt(r.belob)} kr.</span></li>)}</ul>{f.proposedRates.length===0 && <p className="text-xs text-destructive mt-2">Ingen forfaldsdatoer for året eller indeværende år.</p>}</details>
           {b.status==='kladde' && !b.frozen && !b.is_reference && <Button className="w-full" disabled={c.busy || !!selected || c.approvers.length!==2} onClick={()=>void c.act(b.id,'select')}>Vælg som budget</Button>}
