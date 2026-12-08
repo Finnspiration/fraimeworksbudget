@@ -62,3 +62,8 @@
 # Kassen i året (dec. 2026)
 
 - [x] Kasseoversigt på scenariekortene (trin 7) og øverst i Resultatopgørelse: driftsresultat, afdrag på gammel gæld, B-skat og moms frem til saldo 31/12, med advarsel når kontoen går i minus (ingen kassekredit). 145 tests og kontrol i appen på 390 og 1440 px.
+
+# B-skat 2027 og navigation i Skat & Moms (dec. 2026)
+
+- [x] B-skat 2027 har Skats ti betalingsfrister; rater nummereres efter forfaldsdato. Kun datoer, ingen beløb (brugerens valg).
+- [x] Skat & Moms delt i fanerne Overblik, Moms, B-skat, Afdragsplan og Indstillinger; kontrolleret i appen på 390 og 1440 px, 145 tests.

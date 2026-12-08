@@ -6,6 +6,8 @@ import { repaymentTotals } from '@/lib/repayment-plan';
 import { MONTHS, type LiquidityConfig } from '@/data/budget-constants';
 import { fmt, sumArr, resolveEffectiveMoms, computeBudgetMomsPerMonth, computeRealMomsPerMonth, type PLValues } from '@/lib/budget-utils';
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Switch } from '@/components/ui/switch';
@@ -60,8 +62,21 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
     { id: 4, label: 'Q4 Okt-Dec', months: [9, 10, 11], forfald: `01-04-${year + 1}` },
   ], [year]);
   const isDynamic = budgetMode === 'dynamic';
-  const updateBskat = (i: number, field: keyof BskatRate, val: string | number) =>
-    setBskat(prev => prev.map((r, j) => j === i ? { ...r, [field]: val } : r));
+  const updateBskat = (id: number, field: keyof BskatRate, val: string | number) =>
+    setBskat(prev => prev.map(r => r.id === id ? { ...r, [field]: val } : r));
+  // Rates are numbered by due date, not by their stored id.
+  const dueKey = (d: string) => Number(d.slice(3, 5)) * 100 + Number(d.slice(0, 2));
+  const sortedBskat = useMemo(() => [...bskat].sort((a, b) => dueKey(a.forfald) - dueKey(b.forfald) || a.id - b.id), [bskat]);
+  const sections = [
+    { value: 'overblik', label: 'Overblik' },
+    { value: 'moms', label: 'Moms' },
+    { value: 'bskat', label: virksomhedstype === 'selskab' ? 'Aconto skat' : 'B-skat' },
+    ...(year > 2026 ? [{ value: 'afdrag', label: 'Afdragsplan' }] : []),
+    { value: 'indstillinger', label: 'Indstillinger' },
+  ];
+  const [params, setParams] = useSearchParams();
+  const section = sections.some(s => s.value === params.get('afsnit')) ? params.get('afsnit')! : 'overblik';
+  const setSection = (v: string) => setParams(prev => { const n = new URLSearchParams(prev); if (v === 'overblik') n.delete('afsnit'); else n.set('afsnit', v); return n; }, { replace: true });
 
   // Budget-moms + realiseret moms via shared helpers (samme kilde som ResultatTab)
   const selectedScenario = scenarios.find(s => s.scenario === scenario) ?? null;
@@ -102,31 +117,14 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
   const skatLabel = virksomhedstype === 'selskab' ? 'Aconto skat' : 'B-skat';
 
   return (
-    <div className="space-y-6">
-      {year > 2026 && <RepaymentPlanSection key={year} plan={repaymentPlan} onSave={onSaveRepaymentPlan}/>}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-semibold">🏢 Virksomhedstype</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ToggleGroup type="single" value={virksomhedstype} onValueChange={(v) => v && setVirksomhedstype(v as 'personlig' | 'selskab')}>
-            <ToggleGroupItem value="personlig" className="text-xs">Personlig virksomhed</ToggleGroupItem>
-            <ToggleGroupItem value="selskab" className="text-xs">Selskab (ApS/AS)</ToggleGroupItem>
-          </ToggleGroup>
-        </CardContent>
-      </Card>
-
-      {/* Budget toggle */}
-      <div className="flex items-center gap-3">
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-muted-foreground">{isDynamic ? 'Dynamisk' : 'Fast'} budget</span>
-          <Switch checked={isDynamic} onCheckedChange={c => setBudgetMode(c ? 'dynamic' : 'fixed')} />
-        </div>
-        {isDynamic && <Badge variant="secondary" className="text-xs">Rolling forecast</Badge>}
-      </div>
-
+    <Tabs value={section} onValueChange={setSection} className="space-y-6">
+      <TabsList aria-label="Afsnit i Skat & Moms" className="h-auto w-full justify-start gap-1 overflow-x-auto">
+        {sections.map(s => (
+          <TabsTrigger key={s.value} value={s.value} className="min-h-11 touch-manipulation px-4">{s.label}</TabsTrigger>
+        ))}
+      </TabsList>
       {/* Valg af hvilket budget estimaterne beregnes på */}
-      {scenarios.length > 0 && (
+      {scenarios.length > 0 && section !== 'afdrag' && section !== 'indstillinger' && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-semibold">📊 Budgetgrundlag for estimater</CardTitle>
@@ -150,227 +148,8 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
           </CardContent>
         </Card>
       )}
-
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-semibold">📋 Momsafregning {year}{scenarioBadge}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="overflow-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-xs text-muted-foreground">
-                  <th className="text-left px-3 py-2">Kvartal</th>
-                  <th className="text-right px-3 py-2">Salgsmoms</th>
-                  <th className="text-right px-3 py-2">Købsmoms</th>
-                  <th className="text-right px-3 py-2">Netto skyldig</th>
-                  <th className="text-center px-3 py-2">Forfald</th>
-                  <th className="text-right px-3 py-2">Betalt (kr)</th>
-                  <th className="text-right px-3 py-2">Udestående</th>
-                </tr>
-              </thead>
-              <tbody>
-                {quarters.map((q, qi) => {
-                  const salgsmoms = combinedSalgsMoms(q.months);
-                  const kobsmoms = combinedKobsMoms(q.months);
-                  const hasEstimate = q.months.some(m => m >= nReal);
-                  const netto = salgsmoms - kobsmoms;
-                  const betalt = Number(momsBetalt[qi] || 0);
-                  const udest = netto - betalt;
-                  return (
-                    <tr key={q.id} className={`border-b border-border/30 ${hasEstimate ? 'italic' : ''}`}>
-                      <td className="px-3 py-2 font-medium">{q.label} {hasEstimate && <span className="text-xs text-muted-foreground not-italic">(est.)</span>}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{fmt(salgsmoms)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{fmt(kobsmoms)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums font-medium">{fmt(netto)}</td>
-                      <td className="px-3 py-2 text-center text-muted-foreground">{q.forfald}</td>
-                      <td className="px-3 py-2 text-right">
-                        <AmountInput blankZero aria-label={`Betalt moms ${q.label}`} value={momsBetalt[qi]} onValue={v => setMomsBetalt(prev => { const n = [...prev]; n[qi] = v ?? 0; return n; })}
-                          className="w-28 text-right border border-border rounded px-2 py-0.5 text-primary bg-secondary text-sm tabular-nums" placeholder="0" />
-                      </td>
-                      <td className={`px-3 py-2 text-right tabular-nums font-medium ${udest > 0 ? 'text-destructive' : udest < 0 ? 'text-[hsl(var(--budget-positive))]' : 'text-muted-foreground'}`}>
-                        {Math.abs(udest) >= 0.5 ? fmt(udest) : '✓'}
-                      </td>
-                    </tr>
-                  );
-                })}
-                <tr className="font-semibold bg-secondary/50">
-                  <td className="px-3 py-2">Moms i alt</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{fmt(quarters.reduce((s, q) => s + combinedSalgsMoms(q.months), 0))}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{fmt(quarters.reduce((s, q) => s + combinedKobsMoms(q.months), 0))}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{fmt(quarters.reduce((s, q) => s + combinedSalgsMoms(q.months) - combinedKobsMoms(q.months), 0))}</td>
-                  <td />
-                  <td />
-                  <td className="px-3 py-2 text-right tabular-nums">{fmt(quarters.reduce((s, q, i) => s + combinedSalgsMoms(q.months) - combinedKobsMoms(q.months) - Number(momsBetalt[i] || 0), 0))}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          {!txns.some(tx => resolveEffectiveMoms(tx.moms, tx.konto, activePL) === 'U25') && nReal > 0 && <p className="text-xs text-primary mt-3">⚠ Salgsmoms vises som 0 for realiserede måneder — tilføj momskode U25 på salgsfakturaer i kassekladden.</p>}
-        </CardContent>
-      </Card>
-
-      {/* Estimeret moms pr. måned */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-semibold">📅 Estimeret moms pr. måned{scenarioBadge}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="overflow-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-xs text-muted-foreground">
-                  <th className="text-left px-3 py-2">Måned</th>
-                  <th className="text-right px-3 py-2">Salgsmoms</th>
-                  <th className="text-right px-3 py-2">Købsmoms</th>
-                  <th className="text-right px-3 py-2">Netto moms</th>
-                  <th className="text-right px-3 py-2">Akkumuleret</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(() => {
-                  let accMoms = 0;
-                  return MONTHS.map((m, i) => {
-                    const isReal = i < nReal;
-                    const salg = isReal ? realSalgsMomsPerMonth[i] : budgetSalgsMomsPerMonth[i];
-                    const kob = isReal ? realKobsMomsPerMonth[i] : budgetKobsMomsPerMonth[i];
-                    const netto = salg - kob;
-                    accMoms += netto;
-                    return (
-                      <tr key={m} className={`border-b border-border/30 ${!isReal ? 'text-muted-foreground italic' : ''}`}>
-                        <td className={`px-3 py-2 ${isReal ? 'font-medium' : ''}`}>{m}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{fmt(salg)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{fmt(kob)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{fmt(netto)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums font-medium">{fmt(accMoms)}</td>
-                      </tr>
-                    );
-                  });
-                })()}
-                <tr className="font-semibold bg-secondary/50">
-                  <td className="px-3 py-2">Årsestimat</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{fmt(MONTHS.reduce((s, _, i) => s + (i < nReal ? realSalgsMomsPerMonth[i] : budgetSalgsMomsPerMonth[i]), 0))}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{fmt(MONTHS.reduce((s, _, i) => s + (i < nReal ? realKobsMomsPerMonth[i] : budgetKobsMomsPerMonth[i]), 0))}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{fmt(MONTHS.reduce((s, _, i) => {
-                    const salg = i < nReal ? realSalgsMomsPerMonth[i] : budgetSalgsMomsPerMonth[i];
-                    const kob = i < nReal ? realKobsMomsPerMonth[i] : budgetKobsMomsPerMonth[i];
-                    return s + salg - kob;
-                  }, 0))}</td>
-                  <td />
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          {nReal === 0 && <p className="text-xs text-muted-foreground mt-2">Ingen realiserede data endnu — alle måneder er estimater.</p>}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-semibold">💳 {skatLabel} {year}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="overflow-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-xs text-muted-foreground">
-                  <th className="text-left px-3 py-2">Rate</th>
-                  <th className="text-right px-3 py-2">Beløb (kr)</th>
-                  <th className="text-center px-3 py-2">Forfald</th>
-                  <th className="text-right px-3 py-2">Betalt (kr)</th>
-                  <th className="text-center px-3 py-2">Dato</th>
-                  <th className="text-center px-3 py-2">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {bskat.map((r, i) => {
-                  const paid = Number(r.betalt || 0) >= Number(r.belob || 0) && Number(r.belob || 0) > 0;
-                  return (
-                    <tr key={r.id} className="border-b border-border/30">
-                      <td className="px-3 py-2 font-medium">Rate {r.id}</td>
-                      <td className="px-3 py-2 text-right">
-                        <AmountInput blankZero aria-label={`Rate ${r.id} beløb`} value={Number(r.belob) || 0} onValue={v => updateBskat(i, 'belob', v ?? 0)}
-                          className="w-28 text-right border border-border rounded px-2 py-0.5 text-primary bg-secondary tabular-nums" placeholder="0" />
-                      </td>
-                      <td className="px-3 py-2 text-center text-muted-foreground text-xs">{r.forfald}</td>
-                      <td className="px-3 py-2 text-right">
-                        <AmountInput blankZero aria-label={`Rate ${r.id} betalt`} value={Number(r.betalt) || 0} onValue={v => updateBskat(i, 'betalt', v ?? 0)}
-                          className="w-28 text-right border border-border rounded px-2 py-0.5 text-primary bg-secondary tabular-nums" placeholder="0" />
-                      </td>
-                      <td className="px-3 py-2 text-center">
-                        <input type="date" value={r.betaltDato} onChange={e => updateBskat(i, 'betaltDato', e.target.value)}
-                          className="border border-border rounded px-2 py-0.5 text-xs text-muted-foreground bg-card" />
-                      </td>
-                      <td className={`px-3 py-2 text-center text-xs font-medium ${paid ? 'text-[hsl(var(--budget-positive))]' : 'text-muted-foreground'}`}>
-                        {paid ? '✓ Betalt' : Number(r.belob) > 0 ? '⏳ Afventer' : '–'}
-                      </td>
-                    </tr>
-                  );
-                })}
-                <tr className="font-semibold bg-secondary/50">
-                  <td className="px-3 py-2">I alt</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{fmt(totalBskatSkyldigt)}</td>
-                  <td />
-                  <td className="px-3 py-2 text-right tabular-nums">{fmt(totalBskatBetalt)}</td>
-                  <td />
-                  <td className={`px-3 py-2 text-center text-xs ${totalBskatSkyldigt - totalBskatBetalt > 0 ? 'text-destructive' : 'text-[hsl(var(--budget-positive))]'}`}>
-                    {fmt(totalBskatSkyldigt - totalBskatBetalt)} udestående
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-semibold">📅 Estimeret skat pr. måned{scenarioBadge}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="overflow-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-xs text-muted-foreground">
-                  <th className="text-left px-3 py-2">Måned</th>
-                  <th className="text-right px-3 py-2">Skattegrundlag</th>
-                  <th className="text-right px-3 py-2">Estimeret skat</th>
-                  <th className="text-right px-3 py-2">Akkumuleret</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(() => {
-                  let accRes = 0;
-                  let accTax = 0;
-                  return MONTHS.map((m, i) => {
-                    const isReal = i < nReal;
-                    const monthRes = resAt(i);
-                    accRes += monthRes;
-                    const monthTax = Math.max(0, accRes * (skatPct / 100)) - accTax;
-                    accTax += monthTax;
-                    return (
-                      <tr key={m} className={`border-b border-border/30 ${!isReal ? 'text-muted-foreground italic' : ''}`}>
-                        <td className={`px-3 py-2 ${isReal ? 'font-medium' : ''}`}>{m}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{fmt(monthRes)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{fmt(monthTax)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums font-medium">{fmt(accTax)}</td>
-                      </tr>
-                    );
-                  });
-                })()}
-                <tr className="font-semibold bg-secondary/50">
-                  <td className="px-3 py-2">Årsestimat</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{fmt(projRes)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{fmt(estimSkat)}</td>
-                  <td />
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          {nReal === 0 && <p className="text-xs text-muted-foreground mt-2">Ingen realiserede data endnu — alle måneder er estimater.</p>}
-        </CardContent>
-      </Card>
-
+        <TabsContent value="overblik" className="mt-0 space-y-6">
+          <p className="text-sm text-muted-foreground">Hvad I skylder i moms og skat lige nu, og hvad årets skat ventes at blive.</p>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader className="pb-2">
@@ -437,7 +216,255 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
           </CardContent>
         </Card>
       </div>
-
+        </TabsContent>
+        <TabsContent value="moms" className="mt-0 space-y-6">
+          <p className="text-sm text-muted-foreground">Moms pr. kvartal: skriv det betalte beløb, når et kvartal er afregnet.</p>
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-semibold">📋 Momsafregning {year}{scenarioBadge}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="overflow-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b text-xs text-muted-foreground">
+                  <th className="text-left px-3 py-2">Kvartal</th>
+                  <th className="text-right px-3 py-2">Salgsmoms</th>
+                  <th className="text-right px-3 py-2">Købsmoms</th>
+                  <th className="text-right px-3 py-2">Netto skyldig</th>
+                  <th className="text-center px-3 py-2">Forfald</th>
+                  <th className="text-right px-3 py-2">Betalt (kr)</th>
+                  <th className="text-right px-3 py-2">Udestående</th>
+                </tr>
+              </thead>
+              <tbody>
+                {quarters.map((q, qi) => {
+                  const salgsmoms = combinedSalgsMoms(q.months);
+                  const kobsmoms = combinedKobsMoms(q.months);
+                  const hasEstimate = q.months.some(m => m >= nReal);
+                  const netto = salgsmoms - kobsmoms;
+                  const betalt = Number(momsBetalt[qi] || 0);
+                  const udest = netto - betalt;
+                  return (
+                    <tr key={q.id} className={`border-b border-border/30 ${hasEstimate ? 'italic' : ''}`}>
+                      <td className="px-3 py-2 font-medium">{q.label} {hasEstimate && <span className="text-xs text-muted-foreground not-italic">(est.)</span>}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{fmt(salgsmoms)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{fmt(kobsmoms)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums font-medium">{fmt(netto)}</td>
+                      <td className="px-3 py-2 text-center text-muted-foreground">{q.forfald}</td>
+                      <td className="px-3 py-2 text-right">
+                        <AmountInput blankZero aria-label={`Betalt moms ${q.label}`} value={momsBetalt[qi]} onValue={v => setMomsBetalt(prev => { const n = [...prev]; n[qi] = v ?? 0; return n; })}
+                          className="w-28 text-right border border-border rounded px-2 py-0.5 text-primary bg-secondary text-sm tabular-nums" placeholder="0" />
+                      </td>
+                      <td className={`px-3 py-2 text-right tabular-nums font-medium ${udest > 0 ? 'text-destructive' : udest < 0 ? 'text-[hsl(var(--budget-positive))]' : 'text-muted-foreground'}`}>
+                        {Math.abs(udest) >= 0.5 ? fmt(udest) : '✓'}
+                      </td>
+                    </tr>
+                  );
+                })}
+                <tr className="font-semibold bg-secondary/50">
+                  <td className="px-3 py-2">Moms i alt</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmt(quarters.reduce((s, q) => s + combinedSalgsMoms(q.months), 0))}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmt(quarters.reduce((s, q) => s + combinedKobsMoms(q.months), 0))}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmt(quarters.reduce((s, q) => s + combinedSalgsMoms(q.months) - combinedKobsMoms(q.months), 0))}</td>
+                  <td />
+                  <td />
+                  <td className="px-3 py-2 text-right tabular-nums">{fmt(quarters.reduce((s, q, i) => s + combinedSalgsMoms(q.months) - combinedKobsMoms(q.months) - Number(momsBetalt[i] || 0), 0))}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          {!txns.some(tx => resolveEffectiveMoms(tx.moms, tx.konto, activePL) === 'U25') && nReal > 0 && <p className="text-xs text-primary mt-3">⚠ Salgsmoms vises som 0 for realiserede måneder — tilføj momskode U25 på salgsfakturaer i kassekladden.</p>}
+        </CardContent>
+      </Card>
+      {/* Estimeret moms pr. måned */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-semibold">📅 Estimeret moms pr. måned{scenarioBadge}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="overflow-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b text-xs text-muted-foreground">
+                  <th className="text-left px-3 py-2">Måned</th>
+                  <th className="text-right px-3 py-2">Salgsmoms</th>
+                  <th className="text-right px-3 py-2">Købsmoms</th>
+                  <th className="text-right px-3 py-2">Netto moms</th>
+                  <th className="text-right px-3 py-2">Akkumuleret</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(() => {
+                  let accMoms = 0;
+                  return MONTHS.map((m, i) => {
+                    const isReal = i < nReal;
+                    const salg = isReal ? realSalgsMomsPerMonth[i] : budgetSalgsMomsPerMonth[i];
+                    const kob = isReal ? realKobsMomsPerMonth[i] : budgetKobsMomsPerMonth[i];
+                    const netto = salg - kob;
+                    accMoms += netto;
+                    return (
+                      <tr key={m} className={`border-b border-border/30 ${!isReal ? 'text-muted-foreground italic' : ''}`}>
+                        <td className={`px-3 py-2 ${isReal ? 'font-medium' : ''}`}>{m}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{fmt(salg)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{fmt(kob)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{fmt(netto)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums font-medium">{fmt(accMoms)}</td>
+                      </tr>
+                    );
+                  });
+                })()}
+                <tr className="font-semibold bg-secondary/50">
+                  <td className="px-3 py-2">Årsestimat</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmt(MONTHS.reduce((s, _, i) => s + (i < nReal ? realSalgsMomsPerMonth[i] : budgetSalgsMomsPerMonth[i]), 0))}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmt(MONTHS.reduce((s, _, i) => s + (i < nReal ? realKobsMomsPerMonth[i] : budgetKobsMomsPerMonth[i]), 0))}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmt(MONTHS.reduce((s, _, i) => {
+                    const salg = i < nReal ? realSalgsMomsPerMonth[i] : budgetSalgsMomsPerMonth[i];
+                    const kob = i < nReal ? realKobsMomsPerMonth[i] : budgetKobsMomsPerMonth[i];
+                    return s + salg - kob;
+                  }, 0))}</td>
+                  <td />
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          {nReal === 0 && <p className="text-xs text-muted-foreground mt-2">Ingen realiserede data endnu — alle måneder er estimater.</p>}
+        </CardContent>
+      </Card>
+        </TabsContent>
+        <TabsContent value="bskat" className="mt-0 space-y-6">
+          <p className="text-sm text-muted-foreground">Rater fra Skat: skriv beløb og betaling pr. rate. Nederst ses den anslåede skat pr. måned.</p>
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-semibold">💳 {skatLabel} {year} · {sortedBskat.length} rater</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="overflow-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b text-xs text-muted-foreground">
+                  <th className="text-left px-3 py-2">Rate</th>
+                  <th className="text-right px-3 py-2">Beløb (kr)</th>
+                  <th className="text-center px-3 py-2">Forfald</th>
+                  <th className="text-right px-3 py-2">Betalt (kr)</th>
+                  <th className="text-center px-3 py-2">Dato</th>
+                  <th className="text-center px-3 py-2">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sortedBskat.map((r, i) => {
+                  const paid = Number(r.betalt || 0) >= Number(r.belob || 0) && Number(r.belob || 0) > 0;
+                  return (
+                    <tr key={r.id} className="border-b border-border/30">
+                      <td className="px-3 py-2 font-medium">Rate {i + 1}</td>
+                      <td className="px-3 py-2 text-right">
+                        <AmountInput blankZero aria-label={`Rate ${i + 1} beløb`} value={Number(r.belob) || 0} onValue={v => updateBskat(r.id, 'belob', v ?? 0)}
+                          className="w-28 text-right border border-border rounded px-2 py-0.5 text-primary bg-secondary tabular-nums" placeholder="0" />
+                      </td>
+                      <td className="px-3 py-2 text-center text-muted-foreground text-xs">{r.forfald}</td>
+                      <td className="px-3 py-2 text-right">
+                        <AmountInput blankZero aria-label={`Rate ${i + 1} betalt`} value={Number(r.betalt) || 0} onValue={v => updateBskat(r.id, 'betalt', v ?? 0)}
+                          className="w-28 text-right border border-border rounded px-2 py-0.5 text-primary bg-secondary tabular-nums" placeholder="0" />
+                      </td>
+                      <td className="px-3 py-2 text-center">
+                        <input type="date" aria-label={`Rate ${i + 1} betalingsdato`} value={r.betaltDato} onChange={e => updateBskat(r.id, 'betaltDato', e.target.value)}
+                          className="border border-border rounded px-2 py-0.5 text-xs text-muted-foreground bg-card" />
+                      </td>
+                      <td className={`px-3 py-2 text-center text-xs font-medium ${paid ? 'text-[hsl(var(--budget-positive))]' : 'text-muted-foreground'}`}>
+                        {paid ? '✓ Betalt' : Number(r.belob) > 0 ? '⏳ Afventer' : '–'}
+                      </td>
+                    </tr>
+                  );
+                })}
+                <tr className="font-semibold bg-secondary/50">
+                  <td className="px-3 py-2">I alt</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmt(totalBskatSkyldigt)}</td>
+                  <td />
+                  <td className="px-3 py-2 text-right tabular-nums">{fmt(totalBskatBetalt)}</td>
+                  <td />
+                  <td className={`px-3 py-2 text-center text-xs ${totalBskatSkyldigt - totalBskatBetalt > 0 ? 'text-destructive' : 'text-[hsl(var(--budget-positive))]'}`}>
+                    {fmt(totalBskatSkyldigt - totalBskatBetalt)} udestående
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-semibold">📅 Estimeret skat pr. måned{scenarioBadge}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="overflow-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b text-xs text-muted-foreground">
+                  <th className="text-left px-3 py-2">Måned</th>
+                  <th className="text-right px-3 py-2">Skattegrundlag</th>
+                  <th className="text-right px-3 py-2">Estimeret skat</th>
+                  <th className="text-right px-3 py-2">Akkumuleret</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(() => {
+                  let accRes = 0;
+                  let accTax = 0;
+                  return MONTHS.map((m, i) => {
+                    const isReal = i < nReal;
+                    const monthRes = resAt(i);
+                    accRes += monthRes;
+                    const monthTax = Math.max(0, accRes * (skatPct / 100)) - accTax;
+                    accTax += monthTax;
+                    return (
+                      <tr key={m} className={`border-b border-border/30 ${!isReal ? 'text-muted-foreground italic' : ''}`}>
+                        <td className={`px-3 py-2 ${isReal ? 'font-medium' : ''}`}>{m}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{fmt(monthRes)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{fmt(monthTax)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums font-medium">{fmt(accTax)}</td>
+                      </tr>
+                    );
+                  });
+                })()}
+                <tr className="font-semibold bg-secondary/50">
+                  <td className="px-3 py-2">Årsestimat</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmt(projRes)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmt(estimSkat)}</td>
+                  <td />
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          {nReal === 0 && <p className="text-xs text-muted-foreground mt-2">Ingen realiserede data endnu — alle måneder er estimater.</p>}
+        </CardContent>
+      </Card>
+        </TabsContent>
+      {year > 2026 && (
+        <TabsContent value="afdrag" className="mt-0 space-y-6">
+      {year > 2026 && <RepaymentPlanSection key={year} plan={repaymentPlan} onSave={onSaveRepaymentPlan}/>}
+        </TabsContent>
+      )}
+        <TabsContent value="indstillinger" className="mt-0 space-y-6">
+          <p className="text-sm text-muted-foreground">Virksomhedstype, budgettype, startsaldo og de konti, betalingerne læses fra.</p>
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-semibold">🏢 Virksomhedstype</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ToggleGroup type="single" value={virksomhedstype} onValueChange={(v) => v && setVirksomhedstype(v as 'personlig' | 'selskab')}>
+            <ToggleGroupItem value="personlig" className="text-xs">Personlig virksomhed</ToggleGroupItem>
+            <ToggleGroupItem value="selskab" className="text-xs">Selskab (ApS/AS)</ToggleGroupItem>
+          </ToggleGroup>
+        </CardContent>
+      </Card>
+      {/* Budget toggle */}
+      <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
+          <span className="text-sm text-muted-foreground">{isDynamic ? 'Dynamisk' : 'Fast'} budget</span>
+          <Switch checked={isDynamic} onCheckedChange={c => setBudgetMode(c ? 'dynamic' : 'fixed')} />
+        </div>
+        {isDynamic && <Badge variant="secondary" className="text-xs">Rolling forecast</Badge>}
+      </div>
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-sm font-semibold">⚙️ Konti & saldi (til likviditets-oversigt)</CardTitle>
@@ -498,7 +525,8 @@ export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMoms
           </div>
         </CardContent>
       </Card>
-    </div>
+        </TabsContent>
+    </Tabs>
   );
 }
 
