@@ -2,6 +2,7 @@ import AmountInput from './AmountInput';
 import { formatDkAmount, parseDkAmount } from '@/lib/dk-amount';
 import { OWNER_DRAW_KONTI, projectedTaxBasis } from '@/lib/budget-comparison';
 import { repaymentTotals } from '@/lib/repayment-plan';
+import { vatQuarters } from '@/lib/vat-schedule';
 
 import { MONTHS, type LiquidityConfig } from '@/data/budget-constants';
 import { fmt, sumArr, resolveEffectiveMoms, computeBudgetMomsPerMonth, computeRealMomsPerMonth, type PLValues } from '@/lib/budget-utils';
@@ -55,12 +56,7 @@ interface Props {
 }
 
 export default function SkatTab({ pl, txns, nReal, activePL, momsBetalt, setMomsBetalt, bskat, setBskat, andenGeld, setAndenGeld, skatPct, setSkatPct, virksomhedstype, setVirksomhedstype, budgetMode, setBudgetMode, liquidityConfig, setLiquidityConfig, year, ownerDrawKonti = OWNER_DRAW_KONTI, scenarios = [], scenario = null, onScenarioChange, repaymentPlan, onSaveRepaymentPlan, primoOverride = null, computedPrimo = null, onPrimoOverrideChange }: Props) {
-  const quarters = useMemo(() => [
-    { id: 1, label: 'Q1 Jan-Mar', months: [0, 1, 2], forfald: `01-07-${year}` },
-    { id: 2, label: 'Q2 Apr-Jun', months: [3, 4, 5], forfald: `01-10-${year}` },
-    { id: 3, label: 'Q3 Jul-Sep', months: [6, 7, 8], forfald: `01-01-${year + 1}` },
-    { id: 4, label: 'Q4 Okt-Dec', months: [9, 10, 11], forfald: `01-04-${year + 1}` },
-  ], [year]);
+  const quarters = useMemo(() => vatQuarters(year), [year]);
   const isDynamic = budgetMode === 'dynamic';
   const updateBskat = (id: number, field: keyof BskatRate, val: string | number) =>
     setBskat(prev => prev.map(r => r.id === id ? { ...r, [field]: val } : r));

@@ -559,8 +559,8 @@ export function useDbState() {
   const setPrimoOverride = useCallback((v: number | null) => updateSetting(`primo_override_${selectedYear}`, v ?? 'auto'), [updateSetting, selectedYear]); // settings.value is NOT NULL, so 'auto' clears the override
   const priorLiquidity = selectedYear>2026 ? openingForYear({year:selectedYear,budgets:budgets as BudgetVersion[],entries:allBudgetEntries,txns,plRows:activePL,config:liquidityConfig,rates:allBskat,momsBetalt,momsByYear,andenGeldByYear,repaymentPlans,openingOverrides,nReal:Number(settings?.n_real ?? 2),andenGeld}) : null;
   const yearLiquidityConfig = priorLiquidity ? {...liquidityConfig,primoSaldo:priorLiquidity.opening} : liquidityConfig;
-  const budgetMomsPayments = priorLiquidity ? vatPayments(quarterlyVat(pl,activePL,[],selectedYear,0),priorLiquidity.previousVat) : undefined;
-  const projectedMomsPayments = priorLiquidity ? vatPayments(quarterlyVat(pl,activePL,yearTxns,selectedYear,nReal),priorLiquidity.previousVat) : undefined;
+  const budgetMomsPayments = priorLiquidity ? vatPayments(quarterlyVat(pl,activePL,[],selectedYear,0),priorLiquidity.previousVat,selectedYear) : undefined;
+  const projectedMomsPayments = priorLiquidity ? vatPayments(quarterlyVat(pl,activePL,yearTxns,selectedYear,nReal),priorLiquidity.previousVat,selectedYear) : undefined;
 
   const resetAll = useCallback(() => {
     setTxns(INIT_TXN);

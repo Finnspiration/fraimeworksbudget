@@ -1,5 +1,6 @@
 import { PL, type PLRow, YEAR, type BskatRate, type LiquidityConfig } from '@/data/budget-constants';
 import { activeRepaymentPlan, gaeldMonthsOf, type RepaymentPlan } from './repayment-plan';
+import { previousYearVatPaymentMonths, vatQuarters } from './vat-schedule';
 
 export interface PLValues {
   r: number[];
@@ -354,16 +355,18 @@ export function computeLiquiditySection(params: {
   const budgetMoms = computeBudgetMomsPerMonth(pl, plRows);
   const realMoms = computeRealMomsPerMonth(txns, plRows, year);
 
-  // Moms betalt — budget: distribute per quarter to forfaldsmåned (Q1→jul(6), Q2→okt(9), Q3+Q4 = next year, dropped)
+  // Moms betalt — budget: place each quarter in its actual due month; Q4 can fall next year.
   const momsBetaltBudget = new Array(12).fill(0);
-  momsBetaltBudget[6] = Number(momsBetalt[0] || 0);
-  momsBetaltBudget[9] = Number(momsBetalt[1] || 0);
+  vatQuarters(year).forEach(q => {
+    if (q.paymentYear === year) momsBetaltBudget[q.paymentMonth] = Number(momsBetalt[q.id - 1] || 0);
+  });
   if (params.budgetMomsPayments) params.budgetMomsPayments.forEach((v,m) => { momsBetaltBudget[m] = v; });
-  if (repayment) { momsBetaltBudget[0] = 0; momsBetaltBudget[3] = 0; }
+  const repaymentVatMonths = previousYearVatPaymentMonths(year);
+  if (repayment) repaymentVatMonths.forEach(m => { momsBetaltBudget[m] = 0; });
 
   // Moms betalt — realized: transactions on momsAfregningKonti, with fallback to
-  // momsBetalt-array (Q1→jul, Q2→okt). Fallback is only used in months without transactions
-  // on momsAfregningKonti, to avoid double-counting the same payment.
+  // the quarterly amounts in their due months. Fallback is only used in months without
+  // transactions on momsAfregningKonti, to avoid double-counting the same payment.
   // e-conomic books a payment as a debit (positive) on the liability account; the settlement
   // posting that moves the owed amount onto it is a credit and is not a payment.
   const paidAmount = (tx: { belob: number; source?: string }) => isEconomicSource(tx.source) ? Math.max(0, Number(tx.belob)) : Math.abs(Number(tx.belob));
@@ -382,11 +385,10 @@ export function computeLiquiditySection(params: {
       momsHasTx[m] = true;
     });
   }
-  // Fallback pr. kvartal: Q1→jul(6), Q2→okt(9). Q3/Q4 forfalder næste år og udelades.
-  const momsBetaltFallback: Array<[number, number]> = [
-    [6, Number(momsBetalt[0] || 0)],
-    [9, Number(momsBetalt[1] || 0)],
-  ];
+  // Fallback pr. kvartal; quarters due next year are excluded from this year's payments.
+  const momsBetaltFallback: Array<[number, number]> = vatQuarters(year)
+    .filter(q => q.paymentYear === year)
+    .map(q => [q.paymentMonth, Number(momsBetalt[q.id - 1] || 0)]);
   momsBetaltFallback.forEach(([m, val]) => {
     if (val > 0 && !momsHasTx[m]) momsBetaltReal[m] += val;
   });
@@ -490,7 +492,7 @@ export function computeLiquiditySection(params: {
       - momsBetaltBudget[i] - bskatBudget[i] - andenGeldBudget[i] - priorBskat[i] - priorVat[i] - priorGaeld[i];
     accR += cfR;
     accB += cfB;
-    const cfP = params.projectedMomsPayments ? cfB + momsBetaltBudget[i] - ((repayment && (i === 0 || i === 3)) ? 0 : (params.projectedMomsPayments[i] || 0)) : cfB;
+    const cfP = params.projectedMomsPayments ? cfB + momsBetaltBudget[i] - (repayment && repaymentVatMonths.includes(i) ? 0 : (params.projectedMomsPayments[i] || 0)) : cfB;
     accP += i < nReal ? cfR : cfP;
     if (i < nReal) parts.realized[i] = cfR;
     else {

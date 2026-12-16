@@ -275,6 +275,17 @@ describe('computeLiquiditySection', () => {
     const momsRow = rows.find(r => r.id === 'liq_moms_betalt')!;
     expect(momsRow.r[6]).toBe(8500);
   });
+
+  it('places 2027 Q1-Q3 in June, September and December and leaves Q4 in 2028', () => {
+    const rows = computeLiquiditySection(baseParams({
+      year: 2027,
+      momsBetalt: [8000, 9000, 10000, 11000],
+    }));
+    const momsRow = rows.find(r => r.id === 'liq_moms_betalt')!;
+    const expected = [0, 0, 0, 0, 0, 8000, 0, 0, 9000, 0, 0, 10000];
+    expect(momsRow.b).toEqual(expected);
+    expect(momsRow.r).toEqual(expected);
+  });
 });
 
 describe('computeLiquiditySection - liq_drift.proj', () => {

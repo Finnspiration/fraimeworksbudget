@@ -1,3 +1,5 @@
+import { previousYearVatPaymentMonths } from './vat-schedule';
+
 export interface RepaymentPlan {
   year: number;
   sourceYear: number;
@@ -68,10 +70,11 @@ export function activeRepaymentPlan(plan: RepaymentPlan | undefined, year: numbe
   return year > 2026 && plan?.enabled && plan.year === year && !repaymentError(plan) ? plan : undefined;
 }
 
-/** Only replace Q3/Q4 carry-over VAT; July/October current-year VAT remains unchanged. */
+/** Only replace prior-year Q3/Q4 carry-over VAT; the current year's own VAT remains unchanged. */
 export function repaymentVatPayments(payments: number[], plan: RepaymentPlan | undefined, year: number) {
   if (!activeRepaymentPlan(plan, year)) return payments;
-  return payments.map((v, m) => m === 0 || m === 3 ? 0 : v);
+  const replaced = new Set(previousYearVatPaymentMonths(year));
+  return payments.map((v, m) => replaced.has(m) ? 0 : v);
 }
 
 export function spreadRepayment(total: number, firstMonth: number, lastMonth: number): number[] {

@@ -1,5 +1,5 @@
 import { describe,it,expect } from 'vitest';
-import { computeScenarioFigures, computeRealBreakEven, ownerDrawKonti, computeVersionedPL, dueDatesForYear, splitTax, hasBothApprovals, isBudgetLocked, revisionIdentity, guideStartState, openingForYear, readOpeningOverrides, scenarioBudgetRows, BUSINESS_BREAK_EVEN, BUSINESS_THRESHOLD, type RuleSnapshot, type FinancialContext, type BudgetVersion } from './budget-comparison';
+import { computeScenarioFigures, computeRealBreakEven, ownerDrawKonti, computeVersionedPL, dueDatesForYear, splitTax, hasBothApprovals, isBudgetLocked, revisionIdentity, guideStartState, openingForYear, readOpeningOverrides, scenarioBudgetRows, vatPayments, BUSINESS_BREAK_EVEN, BUSINESS_THRESHOLD, type RuleSnapshot, type FinancialContext, type BudgetVersion } from './budget-comparison';
 import { computeBudgetMomsPerMonth } from './budget-utils';
 import { DEFAULT_BUDGET_SETTINGS, salaryType, type GuideEntry } from './budget-guide';
 import { type PLRow, type BskatRate, INIT_LIQUIDITY_CONFIG, type Transaction } from '@/data/budget-constants';
@@ -20,7 +20,7 @@ describe('Phase 5 scenario figures',()=>{
  it('recalculates Jonathan\'s revenue-share fee at the break-even revenue',()=>{const jr={year:2027,person:'Jonathan',konto:1310,monthly_amount:0,from_month:1,to_month:12,method:'pct_over' as const,pct:50,threshold:60000};const f=figures({rules:{...rules,salaries:[...rules.salaries,jr]},entries:entries.map(e=>e.konto===1310?{...e,amount:-60000}:e)});expect(f.breakEven).toBe(62000);});
  it('respects the subcontractor\'s active months when solving real break-even',()=>{const jr={year:2027,person:'Jonathan',konto:1310,monthly_amount:0,from_month:1,to_month:6,method:'pct_over' as const,pct:50,threshold:60000};const breakEven=computeRealBreakEven({currentRevenue:[0],costs:[191521],fixedSalaries:[450000],ownerDraw:300000,skatPct:50,costRules:[],salaryRules:[jr]});expect(breakEven).toBe(84614);const honorar=6*(breakEven-60000)*0.5;const result=breakEven*12-191521-450000-honorar;const tax=(result+300000)*0.5;expect(result-tax).toBeGreaterThanOrEqual(0);expect(result-tax).toBeLessThan(5);});
  it('uses the business-plan references of 47,800 and 60,000',()=>{expect(BUSINESS_BREAK_EVEN).toBe(47800);expect(BUSINESS_THRESHOLD).toBe(60000);});
- it('projects bank from opening plus gross U25 revenue minus gross I25 costs, salaries, tax and July/October VAT',()=>{const f=figures();expect(f.bank[0]).toBe(152700);expect(f.bank[1]).toBe(161700);expect(f.bank[6]).toBe(181800);expect(f.bank[9]).toBe(196500);expect(f.bank[11]).toBe(208200);});
+ it('projects bank with 2027 VAT payments in June, September and December',()=>{const f=figures();expect(f.bank[0]).toBe(152700);expect(f.bank[1]).toBe(161700);expect(f.bank[5]).toBe(179100);expect(f.bank[8]).toBe(187500);expect(f.bank[11]).toBe(202200);});
  it('includes last-year Q3/Q4 VAT in January and April',()=>{const f=figures({context:{...context,previousVat:[0,0,4000,3000]}});expect(f.bank[0]).toBe(148700);expect(f.bank[3]).toBe(166400);});
  it('keeps non-VAT revenue and costs net in cashflow, and ignores balance rows',()=>{const f=figures({plRows:plRows.map(r=>({...r,moms:null})),entries:[...entries,{konto:5820,month_index:0,amount:999999,source:'manuel',overridden:true}]});expect(f.bank[0]).toBe(150700);expect(f.tax).toBe(37800);});
  it('reports lowest month and months below the 50,000 buffer',()=>{const f=figures({context:{...context,opening:40000}});expect(f.lowest).toBe(42700);expect(f.lowestMonth).toBe(0);expect(f.belowBuffer).toEqual([0]);});
@@ -41,7 +41,14 @@ describe('approval and revision rules',()=>{
  it('does not restart a year with a draft awaiting approval',()=>{expect(guideStartState(2026,[{status:'kladde',frozen:true,is_reference:false,version:2}]).canStart).toBe(false);});
  it('keeps years before 2026 and approved future years without drafts closed',()=>{expect(guideStartState(2025,[]).canStart).toBe(false);expect(guideStartState(2027,[{status:'godkendt',frozen:true,is_reference:false,version:1}]).canStart).toBe(false);});
 });
-describe('VAT payments per accounting year',()=>{ it('uses only the carried year\'s own VAT payments for the opening balance',()=>{const b={id:'prev',year:2026,is_active:true} as BudgetVersion;const base={year:2027,budgets:[b],entries:{prev:[]},txns:[] as Transaction[],plRows,config:{...INIT_LIQUIDITY_CONFIG,primoSaldo:100000,driftskontoKonti:[5820]},rates:[],momsBetalt:[0,0,0,0],nReal:12,andenGeld:0};const none=openingForYear({...base,momsByYear:{2027:[9000,9000,0,0]}});const paid=openingForYear({...base,momsByYear:{2026:[0,0,0,0],2027:[9000,9000,0,0]}});expect(none.opening).toBe(paid.opening);});
+describe('VAT payments per accounting year',()=>{
+ it('uses only the carried year\'s own VAT payments for the opening balance',()=>{const b={id:'prev',year:2026,is_active:true} as BudgetVersion;const base={year:2027,budgets:[b],entries:{prev:[]},txns:[] as Transaction[],plRows,config:{...INIT_LIQUIDITY_CONFIG,primoSaldo:100000,driftskontoKonti:[5820]},rates:[],momsBetalt:[0,0,0,0],nReal:12,andenGeld:0};const none=openingForYear({...base,momsByYear:{2027:[9000,9000,0,0]}});const paid=openingForYear({...base,momsByYear:{2026:[0,0,0,0],2027:[9000,9000,0,0]}});expect(none.opening).toBe(paid.opening);});
+ it('pays 2027 Q1-Q3 in June, September and December, never Q4 in 2027',()=>{
+  expect(vatPayments([1000,2000,3000,4000],[0,0,4000,3000],2027)).toEqual([4000,0,0,3000,0,1000,0,0,2000,0,0,3000]);
+ });
+ it('pays 2027 Q4 once in March 2028 without repeating Q3',()=>{
+  expect(vatPayments([0,0,0,0],[1000,2000,3000,4000],2028)).toEqual([0,0,4000,0,0,0,0,0,0,0,0,0]);
+ });
 });
 
 describe('Scenario budget rows shown in Skat & Moms',()=>{

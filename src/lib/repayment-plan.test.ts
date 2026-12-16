@@ -36,6 +36,8 @@ describe('Afdragsplan fra 2026 til 2027', () => {
     expect(repaymentVatPayments(payments,plan,2027)).toEqual([0,0,0,0,0,0,1000,0,0,2000,0,0]);
     expect(repaymentVatPayments(payments,plan,2026)).toEqual(payments);
     expect(repaymentVatPayments(payments,{...plan,enabled:false},2027)).toEqual(payments);
+    const plan2028 = {...plan, year:2028, sourceYear:2027};
+    expect(repaymentVatPayments([1,2,3,4,5,6,7,8,9,10,11,12],plan2028,2028)).toEqual([1,2,0,4,5,6,7,8,9,10,11,12]);
   });
   it('distributes a chosen total only over the selected months without losing cents', () => {
     expect(spreadRepayment(100,1,3)).toEqual([0,33.33,33.33,33.34,0,0,0,0,0,0,0,0]);

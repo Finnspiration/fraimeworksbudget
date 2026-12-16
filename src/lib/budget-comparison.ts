@@ -3,6 +3,7 @@ import { computePL, computeRealized, computeLiquiditySection, computeBudgetMomsP
 import { computeRevenuePlan, computeGuideEntries, computeSalaryMonths, salaryType, DEFAULT_BUDGET_SETTINGS, type BudgetScenario, type BudgetGuideSettings, type GuideEntry, type CostRule, type SalaryRule, type BudgetDriver, type KnownJob } from './budget-guide';
 import { activeRepaymentPlan, repaymentTotals, type RepaymentPlan } from './repayment-plan';
 import { computeCashBridge } from './cash-bridge';
+import { vatQuarters } from './vat-schedule';
 
 export interface RuleSnapshot { costRules: CostRule[]; salaries: SalaryRule[]; drivers: BudgetDriver[]; knownJobs: KnownJob[] }
 export interface Approval { user_id: string; at: string }
@@ -96,12 +97,14 @@ export function splitTax(estimate: number, dates: string[]): BskatRate[] {
   return dates.map((forfald,i) => ({ id: -(i+1), forfald, belob: (i === dates.length-1 ? total-part*(dates.length-1) : part)/100, betalt: 0, betaltDato: '' }));
 }
 
-export function vatPayments(quarterVat: number[], previousYearVat: number[]) {
+export function vatPayments(quarterVat: number[], previousYearVat: number[], year = 2026) {
   const payments = months();
-  payments[0]=previousYearVat[2] ?? 0;
-  payments[3]=previousYearVat[3] ?? 0;
-  payments[6]=quarterVat[0] ?? 0;
-  payments[9]=quarterVat[1] ?? 0;
+  for (const q of vatQuarters(year - 1)) {
+    if (q.paymentYear === year) payments[q.paymentMonth] += previousYearVat[q.id - 1] ?? 0;
+  }
+  for (const q of vatQuarters(year)) {
+    if (q.paymentYear === year) payments[q.paymentMonth] += quarterVat[q.id - 1] ?? 0;
+  }
   return payments;
 }
 export function quarterlyVat(pl: Parameters<typeof computeBudgetMomsPerMonth>[0], plRows:PLRow[], txns:Transaction[], year:number, nReal:number) {
@@ -201,7 +204,7 @@ export function computeScenarioFigures(input: {
   const netVat=vat.salgs.map((v,m)=>v-vat.kob[m]);
   const settlements=[sumArr(netVat,0,2),sumArr(netVat,3,5),sumArr(netVat,6,8),sumArr(netVat,9,11)];
   const liq=computeLiquiditySection({pl,plRows,txns:[],momsBetalt:settlements,bskat:proposedRates,andenGeld:0,
-    config:{primoSaldo:context.opening,driftskontoKonti:[],momsAfregningKonti:[],bskatKonti:[],andenGeldKonti:[]},budgetMomsPayments:vatPayments(settlements,context.previousVat),repaymentPlan:context.repaymentPlan,nReal:0,year}).find(r=>r.id==='liq_drift');
+    config:{primoSaldo:context.opening,driftskontoKonti:[],momsAfregningKonti:[],bskatKonti:[],andenGeldKonti:[]},budgetMomsPayments:vatPayments(settlements,context.previousVat,year),repaymentPlan:context.repaymentPlan,nReal:0,year}).find(r=>r.id==='liq_drift');
   const bank=liq?.b ?? months();
   const cash=computeCashBridge(liq,context.opening);
 
@@ -234,7 +237,7 @@ export function openingForYear(input: { year:number; budgets:BudgetVersion[]; en
     const quarterBudget=quarterlyVat(pl,input.plRows,[],y,0);
     const quarterProjected=quarterlyVat(pl,input.plRows,txns,y,nReal);
     const rows=computeLiquiditySection({pl,plRows:input.plRows,txns,momsBetalt:input.momsByYear ? (input.momsByYear[y] ?? [0,0,0,0]) : input.momsBetalt,bskat:input.rates,andenGeld:input.andenGeldByYear ? (input.andenGeldByYear[y] ?? 0) : input.andenGeld,config:{...input.config,primoSaldo:opening},nReal,year:y,repaymentPlan:input.repaymentPlans?.[y],
-      ...(y>2026 ? {budgetMomsPayments:vatPayments(quarterBudget,previousVat),projectedMomsPayments:vatPayments(quarterProjected,previousVat)} : {})});
+      ...(y>2026 ? {budgetMomsPayments:vatPayments(quarterBudget,previousVat,y),projectedMomsPayments:vatPayments(quarterProjected,previousVat,y)} : {})});
     opening=rows.find(r=>r.id==='liq_drift')?.proj?.[11] ?? opening;
     // A payment the next year's repayment plan expects before New Year leaves the bank in December.
     const nextPlan=activeRepaymentPlan(input.repaymentPlans?.[y+1],y+1);

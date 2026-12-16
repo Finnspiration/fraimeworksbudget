@@ -67,3 +67,8 @@
 
 - [x] B-skat 2027 har Skats ti betalingsfrister; rater nummereres efter forfaldsdato. Kun datoer, ingen beløb (brugerens valg).
 - [x] Skat & Moms delt i fanerne Overblik, Moms, B-skat, Afdragsplan og Indstillinger; kontrolleret i appen på 390 og 1440 px, 145 tests.
+
+# Momsfrister 2027 (dec. 2026)
+
+- [x] Q1 betales 1. juni 2027, Q2 1. september 2027, Q3 1. december 2027 og Q4 1. marts 2028; fælles frister i momsafregning, resultatopgørelse, scenarier og kasseoversigt uden dobbelttælling af afdragsplanens momsgæld.
+- [x] 151 tests og kontrol i appen på 390 og 1440 px; Betalt moms vises kun i juni, september og december 2027.
