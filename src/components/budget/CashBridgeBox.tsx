@@ -8,10 +8,17 @@ type Props = { bridge: CashBridge; year: number; nReal?: number; className?: str
 /** Shows how the operating result turns into the bank balance once debt repayments, tax and VAT are paid. */
 export default function CashBridgeBox({ bridge: b, year, nReal = 0, className = '' }: Props) {
   const forecast = nReal > 0 && nReal < 12 ? ` (${MONTHS[nReal].toLowerCase()}–dec)` : '';
-  const lines: [string, number][] = [
+  const prev = year - 1;
+  const debtSplit: [string, number][] = [
+    [`Moms fra ${prev}`, b.debtVat],
+    [`B-skat fra ${prev}`, b.debtBskat],
+    ['Gældsstyrelsen', b.debtGaeld],
+  ];
+  const lines: [string, number, boolean?][] = [
     ...(nReal > 0 ? [[`Bogførte bankbevægelser (jan–${MONTHS[Math.min(nReal, 12) - 1].toLowerCase()})`, b.realized] as [string, number]] : []),
     [`Driftsresultat${forecast}`, b.result],
     ['Afdrag på gæld fra tidligere år', b.debt],
+    ...(Math.abs(b.debt) >= 0.5 ? debtSplit.filter(([, v]) => Math.abs(v) >= 0.5).map(([n, v]) => [n, v, true] as [string, number, boolean]) : []),
     [`B-skat ${year}${forecast}`, b.tax],
     [`Moms: opkrævet minus betalt${forecast}`, b.vat],
   ];
@@ -24,7 +31,11 @@ export default function CashBridgeBox({ bridge: b, year, nReal = 0, className = 
       </div>
       <dl className="space-y-1.5">
         <div className="flex justify-between gap-3"><dt>Driftskonto 1/1/{year}</dt>{money(b.opening)}</div>
-        {lines.map(([name, value]) => <div key={name} className="flex justify-between gap-3"><dt className="text-muted-foreground">{name}</dt>{money(value)}</div>)}
+        {lines.map(([name, value, sub]) => (
+          <div key={name} className={`flex justify-between gap-3 ${sub ? 'pl-4 text-xs' : ''}`}>
+            <dt className="text-muted-foreground">{sub ? `– ${name}` : name}</dt>{money(value)}
+          </div>
+        ))}
         <div className="flex justify-between gap-3 border-t pt-2 font-semibold"><dt>Driftskonto 31/12/{year}</dt>{money(b.closing)}</div>
       </dl>
       {b.shortfall > 0 ? (

@@ -12,6 +12,10 @@ export interface CashBridge {
   result: number;
   /** Repayments on debt from earlier years, negative. */
   debt: number;
+  /** `debt` split: VAT, B-skat and Gældsstyrelsen from earlier years (each negative). */
+  debtVat: number;
+  debtBskat: number;
+  debtGaeld: number;
   /** B-skat for the year, negative. */
   tax: number;
   /** VAT collected minus VAT paid in the forecast months. */
@@ -36,10 +40,12 @@ export function computeCashBridge(row: Pick<LiquidityRow, 'b' | 'proj' | 'parts'
   const series = all.slice(from);
   const p = row.parts;
   const realized = sum(p.realized), result = sum(p.result), debt = sum(p.debt), tax = sum(p.tax), vat = sum(p.vat);
+  const debtVat = sum(p.debtVat ?? []), debtBskat = sum(p.debtBskat ?? []);
+  const debtGaeld = debt - debtVat - debtBskat;
   const change = realized + result + debt + tax + vat;
   const lowest = Math.min(...series);
   return {
-    opening, realized, result, debt, tax, vat, change, closing: opening + change,
+    opening, realized, result, debt, debtVat, debtBskat, debtGaeld, tax, vat, change, closing: opening + change,
     lowest, lowestMonth: from + series.indexOf(lowest),
     firstNegativeMonth: series.some(v => v < -0.5) ? from + series.findIndex(v => v < -0.5) : -1,
     shortfall: lowest < -0.5 ? -lowest : 0,

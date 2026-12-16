@@ -54,3 +54,19 @@ describe('Kassebevægelse: fra resultat til saldo på driftskontoen', () => {
     expect(b.shortfall).toBe(0);
   });
 });
+
+describe('Afdrag på gæld fra tidligere år delt op', () => {
+  it('viser moms, B-skat og Gældsstyrelsen hver for sig, og de summer til det samlede afdrag', () => {
+    const plan = { ...defaultRepaymentPlan(2027, 0), enabled: true,
+      bskatQ4: 27293, bskatMonths: even(27293), vatQ4: 93196, vatMonths: even(93196), gaeld: 64803, gaeldMonths: even(64803) };
+    const row = computeLiquiditySection({
+      pl: { res: { r: Array(12).fill(0), b: even(300000) } } as never, plRows, txns: [], momsBetalt: [0, 0, 0, 0],
+      bskat: [], andenGeld: 0, config, repaymentPlan: plan, nReal: 0, year: 2027,
+    }).find(r => r.id === 'liq_drift')!;
+    const b = computeCashBridge(row, 0)!;
+    expect(Math.round(b.debtVat)).toBe(-93196);
+    expect(Math.round(b.debtBskat)).toBe(-27293);
+    expect(Math.round(b.debtGaeld)).toBe(-64803);
+    expect(Math.round(b.debt)).toBe(-185292);
+  });
+});

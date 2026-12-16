@@ -330,7 +330,11 @@ export interface LiquidityRow {
 }
 
 /** Bank movement per month split by cause. Months before nReal sit in `realized`; the rest in the forecast parts. */
-export interface CashParts { realized: number[]; result: number[]; vat: number[]; tax: number[]; debt: number[] }
+export interface CashParts {
+  realized: number[]; result: number[]; vat: number[]; tax: number[]; debt: number[];
+  /** `debt` split by creditor (each negative); they sum to `debt`. */
+  debtVat?: number[]; debtBskat?: number[]; debtGaeld?: number[];
+}
 
 export function computeLiquiditySection(params: {
   pl: Record<string | number, PLValues>;
@@ -479,7 +483,7 @@ export function computeLiquiditySection(params: {
   const driftB = new Array(12).fill(0);
   const driftProj = new Array(12).fill(0);
   const zeros = () => new Array<number>(12).fill(0);
-  const parts: CashParts = { realized: zeros(), result: zeros(), vat: zeros(), tax: zeros(), debt: zeros() };
+  const parts: CashParts = { realized: zeros(), result: zeros(), vat: zeros(), tax: zeros(), debt: zeros(), debtVat: zeros(), debtBskat: zeros(), debtGaeld: zeros() };
   let accR = Number(config.primoSaldo || 0);
   let accB = Number(config.primoSaldo || 0);
   let accP = Number(config.primoSaldo || 0);
@@ -498,7 +502,10 @@ export function computeLiquiditySection(params: {
     else {
       parts.result[i] = resRow?.b[i] || 0;
       parts.tax[i] = -bskatBudget[i];
-      parts.debt[i] = -(andenGeldBudget[i] + priorBskat[i] + priorVat[i] + priorGaeld[i]);
+      parts.debtVat[i] = -priorVat[i];
+      parts.debtBskat[i] = -priorBskat[i];
+      parts.debtGaeld[i] = -(andenGeldBudget[i] + priorGaeld[i]);
+      parts.debt[i] = parts.debtVat[i] + parts.debtBskat[i] + parts.debtGaeld[i];
       // VAT collected minus VAT paid: the remainder of the forecast movement, so the parts always add up.
       parts.vat[i] = cfP - parts.result[i] - parts.tax[i] - parts.debt[i];
     }
